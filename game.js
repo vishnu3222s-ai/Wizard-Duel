@@ -80,7 +80,7 @@ const rivalAI = {
   castCount: 0,
   lastCast: null,
 };
-const activeSpells = [];
+const activeProjectiles = [];
 
 const game = {
   state: GameState.START,
@@ -89,6 +89,7 @@ const game = {
   selectedSpell: null,
   castCount: 0,
   lastCast: null,
+  projectiles: activeProjectiles,
   rivalAI,
   transitionTo(nextState) {
     if (!validStates.has(nextState)) {
@@ -115,12 +116,7 @@ const game = {
     this.selectedSpell = element;
     this.castCount += 1;
     this.lastCast = { element, castAt: performance.now() };
-    activeSpells.push({
-      element,
-      elapsed: 0,
-      duration: 0.65,
-      source: "player",
-    });
+    spawnProjectile(element, "player");
     updateSpellButtons();
   },
 };
@@ -801,12 +797,39 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-function updateSpellCasts(deltaTime) {
-  for (let index = activeSpells.length - 1; index >= 0; index -= 1) {
-    const spell = activeSpells[index];
-    spell.elapsed += deltaTime;
-    if (spell.elapsed >= spell.duration) {
-      activeSpells.splice(index, 1);
+function spawnProjectile(element, source) {
+  const direction = source === "rival" ? -1 : 1;
+  const startX = direction === 1 ? 302 : 498;
+  const targetX = direction === 1 ? 498 : 302;
+  const velocityX = direction * 360;
+  const duration = Math.abs(targetX - startX) / Math.abs(velocityX);
+
+  activeProjectiles.push({
+    element,
+    source,
+    x: startX,
+    y: 488,
+    velocityX,
+    velocityY: -110,
+    gravity: 400,
+    elapsed: 0,
+    duration,
+  });
+}
+
+function updateProjectiles(deltaTime) {
+  for (let index = activeProjectiles.length - 1; index >= 0; index -= 1) {
+    const projectile = activeProjectiles[index];
+    const step = Math.min(deltaTime, projectile.duration - projectile.elapsed);
+
+    projectile.x += projectile.velocityX * step;
+    projectile.y +=
+      projectile.velocityY * step + 0.5 * projectile.gravity * step * step;
+    projectile.velocityY += projectile.gravity * step;
+    projectile.elapsed += deltaTime;
+
+    if (projectile.elapsed >= projectile.duration) {
+      activeProjectiles.splice(index, 1);
     }
   }
 }
@@ -820,12 +843,7 @@ function setRivalPhase(phase) {
 function advanceRivalPhase() {
   if (rivalAI.phase === "telegraph") {
     setRivalPhase("casting");
-    activeSpells.push({
-      element: rivalAI.element,
-      elapsed: 0,
-      duration: rivalPhaseDurations.casting,
-      source: "rival",
-    });
+    spawnProjectile(rivalAI.element, "rival");
     rivalAI.castCount += 1;
     rivalAI.lastCast = {
       element: rivalAI.element,
@@ -853,37 +871,131 @@ function updateRivalAI(deltaTime) {
   }
 }
 
-function drawSpellCasts(target) {
-  for (const spell of activeSpells) {
-    const progress = spell.elapsed / spell.duration;
-    const direction = spell.source === "rival" ? -1 : 1;
-    const startX = direction === 1 ? 302 : 498;
-    const endX = direction === 1 ? 498 : 302;
-    const x = startX + (endX - startX) * progress;
-    const y = 488 - Math.sin(progress * Math.PI) * 28;
-    const color = ELEMENT_INFO[spell.element].color;
-    const opacity = 1 - progress * 0.45;
+function drawProjectile(target, projectile, timestamp) {
+  const progress = projectile.elapsed / projectile.duration;
+  const color = ELEMENT_INFO[projectile.element].color;
+  const angle = Math.atan2(projectile.velocityY, projectile.velocityX);
+  const localTime = timestamp / 70;
 
-    target.save();
-    target.globalAlpha = opacity;
-    target.strokeStyle = color;
-    target.lineWidth = 3;
-    target.lineCap = "round";
-    target.shadowColor = color;
-    target.shadowBlur = 12;
-    target.beginPath();
-    target.moveTo(x - direction * 25, y + 6);
-    target.lineTo(x - direction * 8, y + 2);
-    target.stroke();
+  target.save();
+  target.translate(projectile.x, projectile.y);
+  target.rotate(angle);
+  target.globalAlpha = 1 - progress * 0.4;
+  target.shadowColor = color;
+  target.shadowBlur = 18;
 
-    const glow = target.createRadialGradient(x, y, 1, x, y, 23);
-    glow.addColorStop(0, color);
-    glow.addColorStop(1, "rgba(255,255,255,0)");
-    target.fillStyle = glow;
-    target.fillRect(x - 23, y - 23, 46, 46);
-    target.shadowBlur = 0;
-    drawElementIcon(target, spell.element, x, y, 20);
-    target.restore();
+  const trail = target.createLinearGradient(-34, 0, 0, 0);
+  trail.addColorStop(0, "rgba(255,255,255,0)");
+  trail.addColorStop(1, color);
+  target.strokeStyle = trail;
+  target.lineWidth = 4;
+  target.lineCap = "round";
+  target.beginPath();
+  target.moveTo(-32, 0);
+  target.lineTo(-8, 0);
+  target.stroke();
+
+  switch (projectile.element) {
+    case Element.FIRE: {
+      const flicker = Math.sin(localTime + projectile.elapsed * 18) * 2;
+      target.fillStyle = "#ff7547";
+      target.beginPath();
+      target.moveTo(-17, 0);
+      target.quadraticCurveTo(-9, -12 - flicker, -2, -8);
+      target.quadraticCurveTo(6, -12, 12, 0);
+      target.quadraticCurveTo(5, 12, -3, 8);
+      target.quadraticCurveTo(-11, 12 + flicker, -17, 0);
+      target.fill();
+
+      const fireCore = target.createRadialGradient(3, -2, 1, 3, 0, 9);
+      fireCore.addColorStop(0, "#fff5c7");
+      fireCore.addColorStop(0.45, "#ffbd55");
+      fireCore.addColorStop(1, "#ff633c");
+      target.fillStyle = fireCore;
+      target.beginPath();
+      target.arc(3, 0, 8, 0, Math.PI * 2);
+      target.fill();
+      break;
+    }
+    case Element.ICE: {
+      const ice = target.createLinearGradient(-13, -10, 13, 10);
+      ice.addColorStop(0, "#f3ffff");
+      ice.addColorStop(0.42, "#89f0ff");
+      ice.addColorStop(1, "#3f9fda");
+      target.fillStyle = ice;
+      target.strokeStyle = "#e3ffff";
+      target.lineWidth = 1.5;
+      target.beginPath();
+      target.moveTo(-15, 0);
+      target.lineTo(-5, -6);
+      target.lineTo(1, -13);
+      target.lineTo(5, -5);
+      target.lineTo(16, 0);
+      target.lineTo(5, 4);
+      target.lineTo(0, 12);
+      target.lineTo(-5, 4);
+      target.closePath();
+      target.fill();
+      target.stroke();
+      target.strokeStyle = "rgba(255,255,255,0.82)";
+      target.beginPath();
+      target.moveTo(-8, 0);
+      target.lineTo(1, -9);
+      target.lineTo(3, -1);
+      target.stroke();
+      break;
+    }
+    case Element.LIGHTNING:
+      target.strokeStyle = "#fff8ad";
+      target.lineWidth = 7;
+      target.beginPath();
+      target.moveTo(-17, 1);
+      target.lineTo(-8, -4);
+      target.lineTo(-4, 3);
+      target.lineTo(3, -5);
+      target.lineTo(8, 1);
+      target.lineTo(17, -4);
+      target.stroke();
+      target.strokeStyle = color;
+      target.lineWidth = 3;
+      target.stroke();
+      break;
+    case Element.WATER: {
+      const water = target.createLinearGradient(-12, -8, 13, 8);
+      water.addColorStop(0, "#e5ffff");
+      water.addColorStop(0.4, "#69d5ff");
+      water.addColorStop(1, "#3388e8");
+      target.fillStyle = water;
+      target.beginPath();
+      target.moveTo(-11, -7);
+      target.quadraticCurveTo(0, -11, 14, 0);
+      target.quadraticCurveTo(0, 11, -11, 7);
+      target.quadraticCurveTo(-4, 0, -11, -7);
+      target.fill();
+      break;
+    }
+    case Element.NATURE:
+      target.fillStyle = "#68d66b";
+      target.beginPath();
+      target.moveTo(-14, 0);
+      target.quadraticCurveTo(-3, -12, 15, -3);
+      target.quadraticCurveTo(8, 12, -14, 0);
+      target.fill();
+      target.strokeStyle = "#eaffd7";
+      target.lineWidth = 1.5;
+      target.beginPath();
+      target.moveTo(-10, 1);
+      target.lineTo(10, -2);
+      target.stroke();
+      break;
+  }
+
+  target.restore();
+}
+
+function drawProjectiles(target, timestamp) {
+  for (const projectile of activeProjectiles) {
+    drawProjectile(target, projectile, timestamp);
   }
 }
 
@@ -965,7 +1077,7 @@ function frame(timestamp) {
 
   game.deltaTime = deltaTime;
   game.stateTime += deltaTime;
-  updateSpellCasts(deltaTime);
+  updateProjectiles(deltaTime);
   updateRivalAI(deltaTime);
 
   context.drawImage(arena, 0, 0);
@@ -980,7 +1092,7 @@ function frame(timestamp) {
       wizard.element,
     );
   }
-  drawSpellCasts(context);
+  drawProjectiles(context, timestamp);
   drawRivalStatus(context);
   window.requestAnimationFrame(frame);
 }
