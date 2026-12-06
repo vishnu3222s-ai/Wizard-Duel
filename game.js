@@ -51,11 +51,23 @@ if (!context) {
 
 const validStates = new Set(Object.values(GameState));
 const validElements = new Set(Object.values(Element));
+const spellControls = Object.freeze([
+  Object.freeze({ element: Element.FIRE, keys: Object.freeze(["1", "q"]) }),
+  Object.freeze({ element: Element.ICE, keys: Object.freeze(["2", "w"]) }),
+  Object.freeze({
+    element: Element.LIGHTNING,
+    keys: Object.freeze(["3", "e"]),
+  }),
+]);
+const activeSpells = [];
 
 const game = {
   state: GameState.START,
   deltaTime: 0,
   stateTime: 0,
+  selectedSpell: null,
+  castCount: 0,
+  lastCast: null,
   transitionTo(nextState) {
     if (!validStates.has(nextState)) {
       throw new RangeError(`Unknown game state: ${nextState}`);
@@ -72,6 +84,17 @@ const game = {
     }
 
     return ELEMENT_INFO[attacker].beats.includes(defender);
+  },
+  castSpell(element) {
+    if (!spellControls.some((spell) => spell.element === element)) {
+      throw new RangeError("Unknown or unavailable spell.");
+    }
+
+    this.selectedSpell = element;
+    this.castCount += 1;
+    this.lastCast = { element, castAt: performance.now() };
+    activeSpells.push({ element, elapsed: 0, duration: 0.65 });
+    updateSpellButtons();
   },
 };
 
@@ -714,6 +737,84 @@ const wizards = [
   },
 ];
 
+function updateSpellButtons() {
+  for (const button of document.querySelectorAll(".spell-button")) {
+    button.setAttribute(
+      "aria-pressed",
+      String(button.dataset.element === game.selectedSpell),
+    );
+  }
+}
+
+for (const button of document.querySelectorAll(".spell-button")) {
+  button.addEventListener("click", () => {
+    game.castSpell(button.dataset.element);
+  });
+}
+
+document.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented || event.repeat) {
+    return;
+  }
+
+  const activeElement = document.activeElement;
+  if (
+    activeElement instanceof HTMLElement &&
+    (activeElement.isContentEditable ||
+      ["INPUT", "SELECT", "TEXTAREA"].includes(activeElement.tagName))
+  ) {
+    return;
+  }
+
+  const key = event.key.toLowerCase();
+  const spell = spellControls.find((control) => control.keys.includes(key));
+  if (spell) {
+    event.preventDefault();
+    game.castSpell(spell.element);
+  }
+});
+
+function updateSpellCasts(deltaTime) {
+  for (let index = activeSpells.length - 1; index >= 0; index -= 1) {
+    const spell = activeSpells[index];
+    spell.elapsed += deltaTime;
+    if (spell.elapsed >= spell.duration) {
+      activeSpells.splice(index, 1);
+    }
+  }
+}
+
+function drawSpellCasts(target) {
+  for (const spell of activeSpells) {
+    const progress = spell.elapsed / spell.duration;
+    const x = 302 + (498 - 302) * progress;
+    const y = 488 - Math.sin(progress * Math.PI) * 28;
+    const color = ELEMENT_INFO[spell.element].color;
+    const opacity = 1 - progress * 0.45;
+
+    target.save();
+    target.globalAlpha = opacity;
+    target.strokeStyle = color;
+    target.lineWidth = 3;
+    target.lineCap = "round";
+    target.shadowColor = color;
+    target.shadowBlur = 12;
+    target.beginPath();
+    target.moveTo(x - 25, y + 6);
+    target.lineTo(x - 8, y + 2);
+    target.stroke();
+
+    const glow = target.createRadialGradient(x, y, 1, x, y, 23);
+    glow.addColorStop(0, color);
+    glow.addColorStop(1, "rgba(255,255,255,0)");
+    target.fillStyle = glow;
+    target.fillRect(x - 23, y - 23, 46, 46);
+    target.shadowBlur = 0;
+    drawElementIcon(target, spell.element, x, y, 20);
+    target.restore();
+  }
+}
+
 let previousFrameTime = null;
 
 function frame(timestamp) {
@@ -723,6 +824,7 @@ function frame(timestamp) {
 
   game.deltaTime = deltaTime;
   game.stateTime += deltaTime;
+  updateSpellCasts(deltaTime);
 
   context.drawImage(arena, 0, 0);
   for (const wizard of wizards) {
@@ -735,6 +837,7 @@ function frame(timestamp) {
       wizard.element,
     );
   }
+  drawSpellCasts(context);
   window.requestAnimationFrame(frame);
 }
 

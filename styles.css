@@ -28,10 +28,104 @@ main {
   height: 100svh;
 }
 
+.game-shell {
+  position: relative;
+  width: min(100vw, 800px, calc(100svh * 4 / 3));
+  aspect-ratio: 4 / 3;
+}
+
 canvas {
   display: block;
-  width: min(100vw, 800px, calc(100svh * 4 / 3));
-  height: auto;
-  aspect-ratio: 4 / 3;
+  width: 100%;
+  height: 100%;
   background: #000;
+}
+
+.spell-controls {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(3, clamp(46px, 8.5vw, 68px));
+  gap: 6px;
+  padding: 7px;
+  border: 1px solid rgba(215, 190, 135, 0.7);
+  background: rgba(19, 18, 27, 0.88);
+  color: #f0d6a0;
+}
+
+.spell-controls-title {
+  grid-column: 1 / -1;
+  font: 700 9px/1.2 sans-serif;
+  letter-spacing: 0.12em;
+  text-align: right;
+}
+
+.spell-button {
+  display: flex;
+  min-height: 60px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 5px 2px;
+  border: 1px solid color-mix(in srgb, var(--spell-color), transparent 55%);
+  border-radius: 4px;
+  background: rgba(47, 43, 53, 0.92);
+  color: var(--spell-color);
+  font-family: sans-serif;
+  cursor: pointer;
+  transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.spell-button svg {
+  width: clamp(14px, 2.4vw, 20px);
+  height: clamp(14px, 2.4vw, 20px);
+}
+
+.spell-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 9px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+}
+
+.spell-hotkey {
+  color: #f1e7d2;
+  font-size: 8px;
+}
+
+.spell-button:hover {
+  background: rgba(72, 65, 75, 0.98);
+}
+
+.spell-button[aria-pressed="true"] {
+  border-color: var(--spell-color);
+  background: rgba(68, 61, 71, 0.98);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--spell-color), transparent 48%);
+}
+
+.spell-button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+@media (max-width: 420px) {
+  .spell-controls {
+    top: 6px;
+    right: 6px;
+    grid-template-columns: repeat(3, 40px);
+    gap: 3px;
+    padding: 4px;
+  }
+
+  .spell-button {
+    min-height: 40px;
+  }
+
+  .spell-name {
+    display: none;
+  }
 }

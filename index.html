@@ -9,9 +9,29 @@
   </head>
   <body>
     <main>
-      <canvas id="game" width="800" height="600" aria-label="Duel arena with player and rival wizards">
-        Your browser does not support the HTML canvas.
-      </canvas>
+      <div class="game-shell">
+        <canvas id="game" width="800" height="600" aria-label="Duel arena with player and rival wizards">
+          Your browser does not support the HTML canvas.
+        </canvas>
+        <nav class="spell-controls" aria-label="Spell controls">
+          <span class="spell-controls-title">CAST A SPELL</span>
+          <button class="spell-button" type="button" data-element="FIRE" style="--spell-color: #ff7547" aria-label="Cast Fire spell, 1 or Q" aria-pressed="false" title="Fire — 1 or Q">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1c2 5 7 6 6 12-1 6-12 7-13 0-1-4 3-6 4-9 0 4 5 5 3-3Z" fill="currentColor"/><path d="M11 11c3 3 1 6-2 6s-2-3 2-6Z" fill="#fff1bd"/></svg>
+            <span class="spell-name">Fire</span>
+            <span class="spell-hotkey">1 / Q</span>
+          </button>
+          <button class="spell-button" type="button" data-element="ICE" style="--spell-color: #7ceaff" aria-label="Cast Ice spell, 2 or W" aria-pressed="false" title="Ice — 2 or W">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1v18M2.2 5.5l15.6 9M2.2 14.5l15.6-9M10 1 8 4m2-3 2 3m5.8 1.5-3.5.2m3.5-.2-1.6 3.2M2.2 14.5l3.5-.2m-3.5.2 1.6-3.2m12 6.2-1.6-3.2m1.6 3.2-3.5-.2M2.2 5.5l1.6 3.2m-1.6-3.2 3.5.2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg>
+            <span class="spell-name">Ice</span>
+            <span class="spell-hotkey">2 / W</span>
+          </button>
+          <button class="spell-button" type="button" data-element="LIGHTNING" style="--spell-color: #ffe45b" aria-label="Cast Lightning spell, 3 or E" aria-pressed="false" title="Lightning — 3 or E">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 1 4 11h5l-1 8 8-11h-5l1-7Z" fill="currentColor"/></svg>
+            <span class="spell-name">Lightning</span>
+            <span class="spell-hotkey">3 / E</span>
+          </button>
+        </nav>
+      </div>
     </main>
     <script src="game.js"></script>
   </body>
