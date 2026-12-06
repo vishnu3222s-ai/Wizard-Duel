@@ -71,6 +71,11 @@ const rivalPhaseDurations = Object.freeze({
   casting: 0.65,
   shield: 0.9,
 });
+const trainingPhaseDurations = Object.freeze({
+  telegraph: 2.4,
+  casting: 0.8,
+  shield: 1.2,
+});
 const rivalAI = {
   phase: "telegraph",
   phaseTime: 0,
@@ -114,9 +119,29 @@ const stageColliders = Object.freeze([
     height: 223,
   }),
 ]);
+const trainingPillarColliders = Object.freeze([
+  Object.freeze({
+    id: "training-pillar-left",
+    x: 145,
+    y: 384,
+    width: 60,
+    height: 128,
+  }),
+  Object.freeze({
+    id: "training-pillar-right",
+    x: 595,
+    y: 384,
+    width: 60,
+    height: 128,
+  }),
+]);
+const levelOneStageColliders = Object.freeze([
+  ...stageColliders,
+  ...trainingPillarColliders,
+]);
 
 const game = {
-  state: GameState.START,
+  state: GameState.LEVEL_1,
   deltaTime: 0,
   stateTime: 0,
   selectedSpell: null,
@@ -140,6 +165,7 @@ const game = {
     if (this.state !== nextState) {
       this.state = nextState;
       this.stateTime = 0;
+      rivalAI.phaseTime = 0;
     }
   },
   hasElementalAdvantage(attacker, defender) {
@@ -169,6 +195,14 @@ const game = {
     return true;
   },
 };
+
+function getRivalPhaseDuration(phase) {
+  const durations =
+    game.state === GameState.LEVEL_1
+      ? trainingPhaseDurations
+      : rivalPhaseDurations;
+  return durations[phase];
+}
 
 window.GameState = GameState;
 window.Element = Element;
@@ -445,6 +479,64 @@ function drawBoundaryWalls(target) {
     target.restore();
   }
 }
+
+function drawTrainingPillars(target) {
+  for (const x of [175, 625]) {
+    const top = 384;
+    const base = 512;
+    const shaft = target.createLinearGradient(x - 22, 0, x + 22, 0);
+    shaft.addColorStop(0, "#363641");
+    shaft.addColorStop(0.28, "#77717b");
+    shaft.addColorStop(0.55, "#938991");
+    shaft.addColorStop(1, "#45424b");
+
+    target.fillStyle = "rgba(10,9,17,0.42)";
+    target.beginPath();
+    target.ellipse(x, base + 3, 37, 8, 0, 0, Math.PI * 2);
+    target.fill();
+
+    target.fillStyle = "#514c56";
+    target.fillRect(x - 29, top + 8, 58, 15);
+    target.fillStyle = "#a0969a";
+    target.fillRect(x - 32, top + 5, 64, 5);
+    target.fillStyle = "#393640";
+    target.fillRect(x - 25, top + 23, 50, 5);
+
+    target.fillStyle = shaft;
+    target.fillRect(x - 21, top + 27, 42, 84);
+    target.fillStyle = "rgba(238,222,210,0.28)";
+    target.fillRect(x - 17, top + 30, 3, 78);
+    target.fillStyle = "rgba(21,20,27,0.35)";
+    target.fillRect(x + 14, top + 30, 4, 78);
+
+    target.strokeStyle = "rgba(33,31,40,0.72)";
+    target.lineWidth = 2;
+    target.beginPath();
+    target.moveTo(x - 9, top + 29);
+    target.lineTo(x - 9, top + 108);
+    target.moveTo(x + 5, top + 29);
+    target.lineTo(x + 5, top + 108);
+    target.stroke();
+
+    target.fillStyle = "#514c56";
+    target.fillRect(x - 25, base - 20, 50, 15);
+    target.fillStyle = "#938991";
+    target.fillRect(x - 29, base - 23, 58, 5);
+    target.fillStyle = "#716a75";
+    target.fillRect(x - 32, base - 5, 64, 5);
+  }
+}
+
+const trainingPillarsCanvas = document.createElement("canvas");
+trainingPillarsCanvas.width = canvas.width;
+trainingPillarsCanvas.height = canvas.height;
+const trainingPillarsContext = trainingPillarsCanvas.getContext("2d");
+
+if (!trainingPillarsContext) {
+  throw new Error("Unable to initialize the training chamber pillars.");
+}
+
+drawTrainingPillars(trainingPillarsContext);
 
 function drawElementIcon(target, element, centerX, centerY, size) {
   const color = ELEMENT_INFO[element].color;
@@ -913,6 +1005,10 @@ function spawnProjectile(element, source) {
   const targetX = direction === 1 ? 498 : 302;
   const velocityX = direction * 360;
   const duration = Math.abs(targetX - startX) / Math.abs(velocityX);
+  const damage =
+    source === "rival" && game.state === GameState.LEVEL_1
+      ? BASE_DAMAGE / 2
+      : BASE_DAMAGE;
 
   activeProjectiles.push({
     element,
@@ -925,7 +1021,7 @@ function spawnProjectile(element, source) {
     elapsed: 0,
     duration,
     radius: projectileRadius,
-    damage: BASE_DAMAGE,
+    damage,
     removed: false,
   });
 }
@@ -977,7 +1073,9 @@ function projectileOutsideArena(projectile) {
 }
 
 function detectProjectileCollision(projectile) {
-  const wall = stageColliders.find((collider) =>
+  const colliders =
+    game.state === GameState.LEVEL_1 ? levelOneStageColliders : stageColliders;
+  const wall = colliders.find((collider) =>
     circleIntersectsBoundingBox(projectile, collider),
   );
   if (wall) {
@@ -1113,7 +1211,10 @@ function resolveWizardHit(projectile, target) {
   if (shieldActive && projectile.element === defenderElement) {
     blocked = true;
   } else if (attackCounters && !defenseCounters) {
-    damage += COUNTER_BONUS;
+    damage +=
+      projectile.source === "rival" && game.state === GameState.LEVEL_1
+        ? COUNTER_BONUS / 2
+        : COUNTER_BONUS;
     countered = true;
   } else if (defenseCounters && !attackCounters) {
     blocked = true;
@@ -1273,8 +1374,8 @@ function updateRivalAI(deltaTime) {
   }
 
   rivalAI.phaseTime += deltaTime;
-  while (rivalAI.phaseTime >= rivalPhaseDurations[rivalAI.phase]) {
-    const overflow = rivalAI.phaseTime - rivalPhaseDurations[rivalAI.phase];
+  while (rivalAI.phaseTime >= getRivalPhaseDuration(rivalAI.phase)) {
+    const overflow = rivalAI.phaseTime - getRivalPhaseDuration(rivalAI.phase);
     advanceRivalPhase();
     rivalAI.phaseTime = overflow;
   }
@@ -1503,6 +1604,26 @@ function drawHealthBars(target) {
   }
 }
 
+function drawLevelLabel(target) {
+  if (game.state !== GameState.LEVEL_1) {
+    return;
+  }
+
+  target.fillStyle = "rgba(19,18,27,0.88)";
+  target.fillRect(292, 540, 216, 54);
+  target.strokeStyle = "rgba(215,190,135,0.65)";
+  target.lineWidth = 1;
+  target.strokeRect(292.5, 540.5, 215, 53);
+  target.textAlign = "center";
+  target.textBaseline = "middle";
+  target.fillStyle = "#f0d6a0";
+  target.font = "bold 10px sans-serif";
+  target.fillText("LEVEL 1 - TRAINING", 400, 557);
+  target.fillStyle = "#9cabbc";
+  target.font = "9px sans-serif";
+  target.fillText("LOW-HAZARD CHAMBER", 400, 576);
+}
+
 function drawRivalShield(target, timestamp) {
   if (rivalAI.phase !== "telegraph" && !rivalAI.shieldActive) {
     return;
@@ -1532,7 +1653,7 @@ function drawRivalShield(target, timestamp) {
 
 function drawRivalStatus(target) {
   const info = ELEMENT_INFO[rivalAI.element];
-  const duration = rivalPhaseDurations[rivalAI.phase];
+  const duration = getRivalPhaseDuration(rivalAI.phase);
   const progress = Math.min(rivalAI.phaseTime / duration, 1);
   const heading =
     rivalAI.phase === "telegraph"
@@ -1587,6 +1708,9 @@ function frame(timestamp) {
   updateRivalAI(deltaTime);
 
   context.drawImage(arena, 0, 0);
+  if (game.state === GameState.LEVEL_1) {
+    context.drawImage(trainingPillarsCanvas, 0, 0);
+  }
   drawRivalShield(context, timestamp);
   for (const wizard of wizards) {
     drawWizard(
@@ -1601,6 +1725,7 @@ function frame(timestamp) {
   drawProjectiles(context, timestamp);
   drawCollisionEffects(context);
   drawHealthBars(context);
+  drawLevelLabel(context);
   drawRivalStatus(context);
   window.requestAnimationFrame(frame);
 }
