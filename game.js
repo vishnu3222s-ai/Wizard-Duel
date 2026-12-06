@@ -76,6 +76,11 @@ const trainingPhaseDurations = Object.freeze({
   casting: 0.8,
   shield: 1.2,
 });
+const finalDuelPhaseDurations = Object.freeze({
+  telegraph: 0.75,
+  casting: 0.4,
+  shield: 0.45,
+});
 const rivalAI = {
   phase: "telegraph",
   phaseTime: 0,
@@ -96,6 +101,7 @@ const MANA_COST = 20;
 const MANA_REGEN = 12;
 const CAST_COOLDOWN = 0.45;
 const DUEL_DURATION = 90;
+const FINAL_DUEL_DURATION = 45;
 const stageColliders = Object.freeze([
   Object.freeze({ id: "rear-wall", x: 0, y: 0, width: 800, height: 347 }),
   Object.freeze({
@@ -141,14 +147,40 @@ const levelOneStageColliders = Object.freeze([
   ...trainingPillarColliders,
 ]);
 const trainingBarrier = {
+  id: "training-barrier",
   x: 366,
   width: 68,
   baseY: 514,
   maxHeight: 104,
   cycleDuration: 8,
   elapsed: 0,
+  phaseOffset: 0,
   height: 0,
 };
+const levelTwoBarriers = [
+  {
+    id: "final-barrier-left",
+    x: 322,
+    width: 56,
+    baseY: 514,
+    maxHeight: 84,
+    cycleDuration: 6,
+    elapsed: 0,
+    phaseOffset: 0,
+    height: 0,
+  },
+  {
+    id: "final-barrier-right",
+    x: 422,
+    width: 56,
+    baseY: 514,
+    maxHeight: 84,
+    cycleDuration: 6,
+    elapsed: 0,
+    phaseOffset: 0.06,
+    height: 0,
+  },
+];
 
 const game = {
   state: GameState.LEVEL_1,
@@ -169,6 +201,7 @@ const game = {
   castCooldownRemaining: 0,
   castCooldownDuration: CAST_COOLDOWN,
   trainingBarrier,
+  levelTwoBarriers,
   rivalAI,
   transitionTo(nextState) {
     if (!validStates.has(nextState)) {
@@ -179,12 +212,23 @@ const game = {
       this.state = nextState;
       this.stateTime = 0;
       rivalAI.phaseTime = 0;
-      if (nextState === GameState.LEVEL_1 || nextState === GameState.LEVEL_2) {
+      if (nextState === GameState.LEVEL_1) {
+        this.duelDuration = DUEL_DURATION;
         this.duelTimeRemaining = DUEL_DURATION;
-        if (nextState === GameState.LEVEL_1) {
-          trainingBarrier.elapsed = 0;
-          trainingBarrier.height = 0;
+        trainingBarrier.elapsed = 0;
+        trainingBarrier.height = 0;
+      } else if (nextState === GameState.LEVEL_2) {
+        this.duelDuration = FINAL_DUEL_DURATION;
+        this.duelTimeRemaining = FINAL_DUEL_DURATION;
+        for (const barrier of levelTwoBarriers) {
+          barrier.elapsed = 0;
+          barrier.height = 0;
         }
+        rivalAI.phase = "telegraph";
+        rivalAI.phaseTime = 0;
+        rivalAI.sequenceIndex = 0;
+        rivalAI.element = rivalSequence[0];
+        rivalAI.shieldActive = false;
       }
     }
   },
@@ -229,7 +273,9 @@ function getRivalPhaseDuration(phase) {
   const durations =
     game.state === GameState.LEVEL_1
       ? trainingPhaseDurations
-      : rivalPhaseDurations;
+      : game.state === GameState.LEVEL_2
+        ? finalDuelPhaseDurations
+        : rivalPhaseDurations;
   return durations[phase];
 }
 
@@ -556,12 +602,8 @@ function drawTrainingPillars(target) {
   }
 }
 
-function drawTrainingBarrier(target) {
-  if (game.state !== GameState.LEVEL_1) {
-    return;
-  }
-
-  const { x, width, baseY, height } = trainingBarrier;
+function drawStoneBarrier(target, barrier) {
+  const { x, width, baseY, height } = barrier;
   const top = baseY - height;
   const stone = target.createLinearGradient(x, 0, x + width, 0);
   stone.addColorStop(0, "#363641");
@@ -607,6 +649,12 @@ function drawTrainingBarrier(target) {
   target.strokeStyle = "rgba(238,222,210,0.45)";
   target.lineWidth = 1;
   target.strokeRect(x - 5.5, top - 8.5, width + 11, 3);
+}
+
+function drawStageBarriers(target) {
+  for (const barrier of getActiveStageBarriers()) {
+    drawStoneBarrier(target, barrier);
+  }
 }
 
 const trainingPillarsCanvas = document.createElement("canvas");
@@ -1061,18 +1109,15 @@ function updateDuelTimer(deltaTime) {
   }
 }
 
-function updateTrainingBarrier(deltaTime) {
-  if (game.state !== GameState.LEVEL_1) {
-    return;
+function updateStageBarriers(deltaTime) {
+  for (const barrier of getActiveStageBarriers()) {
+    barrier.elapsed = (barrier.elapsed + deltaTime) % barrier.cycleDuration;
+    const cycleProgress =
+      (barrier.elapsed / barrier.cycleDuration + barrier.phaseOffset) % 1;
+    barrier.height =
+      barrier.maxHeight *
+      (0.5 - 0.5 * Math.cos(cycleProgress * Math.PI * 2));
   }
-
-  trainingBarrier.elapsed =
-    (trainingBarrier.elapsed + deltaTime) % trainingBarrier.cycleDuration;
-  const cycleProgress =
-    trainingBarrier.elapsed / trainingBarrier.cycleDuration;
-  trainingBarrier.height =
-    trainingBarrier.maxHeight *
-    (0.5 - 0.5 * Math.cos(cycleProgress * Math.PI * 2));
 }
 
 for (const button of document.querySelectorAll(".spell-button")) {
@@ -1179,13 +1224,23 @@ function projectileOutsideArena(projectile) {
   );
 }
 
-function getTrainingBarrierBounds() {
+function getActiveStageBarriers() {
+  if (game.state === GameState.LEVEL_1) {
+    return [trainingBarrier];
+  }
+  if (game.state === GameState.LEVEL_2) {
+    return levelTwoBarriers;
+  }
+  return [];
+}
+
+function getStageBarrierBounds(barrier) {
   return {
-    id: "rising-stone-barrier",
-    x: trainingBarrier.x - 6,
-    y: trainingBarrier.baseY - trainingBarrier.height - 9,
-    width: trainingBarrier.width + 12,
-    height: trainingBarrier.height + 9,
+    id: barrier.id,
+    x: barrier.x - 6,
+    y: barrier.baseY - barrier.height - 9,
+    width: barrier.width + 12,
+    height: barrier.height + 9,
   };
 }
 
@@ -1240,10 +1295,10 @@ function hasLineOfSight(source, target) {
     return false;
   }
 
-  return !(
-    game.state === GameState.LEVEL_1 &&
-    trainingBarrier.height > 0 &&
-    segmentIntersectsBoundingBox(start, end, getTrainingBarrierBounds())
+  return !getActiveStageBarriers().some(
+    (barrier) =>
+      barrier.height > 0 &&
+      segmentIntersectsBoundingBox(start, end, getStageBarrierBounds(barrier)),
   );
 }
 
@@ -1257,12 +1312,16 @@ function detectProjectileCollision(projectile) {
     return { type: "stage", target: wall.id };
   }
 
-  if (
-    game.state === GameState.LEVEL_1 &&
-    trainingBarrier.height > 0 &&
-    circleIntersectsBoundingBox(projectile, getTrainingBarrierBounds())
-  ) {
-    return { type: "stage", target: "rising-stone-barrier" };
+  const barrier = getActiveStageBarriers().find(
+    (stageBarrier) =>
+      stageBarrier.height > 0 &&
+      circleIntersectsBoundingBox(
+        projectile,
+        getStageBarrierBounds(stageBarrier),
+      ),
+  );
+  if (barrier) {
+    return { type: "stage", target: barrier.id };
   }
 
   if (projectileOutsideArena(projectile)) {
@@ -1426,7 +1485,21 @@ function resolveWizardHit(projectile, target) {
   };
 
   if (target.health === 0) {
-    game.transitionTo(target.id === "player" ? GameState.LOSE : GameState.WIN);
+    if (target.id === "player") {
+      game.transitionTo(GameState.LOSE);
+    } else if (game.state === GameState.LEVEL_1) {
+      for (const wizard of wizards) {
+        wizard.health = wizard.maxHealth;
+        wizard.mana = wizard.maxMana;
+      }
+      for (const activeProjectile of activeProjectiles) {
+        activeProjectile.removed = true;
+      }
+      game.castCooldownRemaining = 0;
+      game.transitionTo(GameState.LEVEL_2);
+    } else {
+      game.transitionTo(GameState.WIN);
+    }
   }
 
   return result;
@@ -1788,7 +1861,7 @@ function drawHealthBars(target) {
 }
 
 function drawLevelLabel(target) {
-  if (game.state !== GameState.LEVEL_1) {
+  if (game.state !== GameState.LEVEL_1 && game.state !== GameState.LEVEL_2) {
     return;
   }
 
@@ -1801,13 +1874,32 @@ function drawLevelLabel(target) {
   target.textBaseline = "middle";
   target.fillStyle = "#f0d6a0";
   target.font = "bold 10px sans-serif";
-  target.fillText("LEVEL 1 - TRAINING", 400, 557);
+  target.fillText(
+    game.state === GameState.LEVEL_1
+      ? "LEVEL 1 - TRAINING"
+      : "LEVEL 2 - FINAL DUEL",
+    400,
+    557,
+  );
   target.fillStyle = "#9cabbc";
   target.font = "9px sans-serif";
-  const rising = trainingBarrier.elapsed < trainingBarrier.cycleDuration / 2;
-  const barrierState =
-    trainingBarrier.height < 1 ? "DOWN" : rising ? "RISING" : "LOWERING";
-  target.fillText(`LOW-HAZARD / BARRIER ${barrierState}`, 400, 576);
+  if (game.state === GameState.LEVEL_1) {
+    const rising = trainingBarrier.elapsed < trainingBarrier.cycleDuration / 2;
+    const barrierState =
+      trainingBarrier.height < 1 ? "DOWN" : rising ? "RISING" : "LOWERING";
+    target.fillText(`LOW-HAZARD / BARRIER ${barrierState}`, 400, 576);
+  } else {
+    const raisedBarriers = levelTwoBarriers.filter(
+      (barrier) => barrier.height >= barrier.maxHeight * 0.15,
+    ).length;
+    target.fillText(
+      raisedBarriers === 0
+        ? "SHIFTING COVER / OPEN LANE"
+        : `SHIFTING COVER ${raisedBarriers}/2 ACTIVE`,
+      400,
+      576,
+    );
+  }
 }
 
 function drawDuelTimer(target) {
@@ -1916,7 +2008,7 @@ function frame(timestamp) {
   game.deltaTime = deltaTime;
   game.stateTime += deltaTime;
   updateWizardResources(deltaTime);
-  updateTrainingBarrier(deltaTime);
+  updateStageBarriers(deltaTime);
   updateCollisionEffects(deltaTime);
   updateProjectiles(deltaTime);
   updateDuelTimer(deltaTime);
@@ -1925,7 +2017,9 @@ function frame(timestamp) {
   context.drawImage(arena, 0, 0);
   if (game.state === GameState.LEVEL_1) {
     context.drawImage(trainingPillarsCanvas, 0, 0);
-    drawTrainingBarrier(context);
+  }
+  if (game.state === GameState.LEVEL_1 || game.state === GameState.LEVEL_2) {
+    drawStageBarriers(context);
   }
   drawRivalShield(context, timestamp);
   for (const wizard of wizards) {
