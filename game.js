@@ -95,6 +95,7 @@ const MAX_MANA = 100;
 const MANA_COST = 20;
 const MANA_REGEN = 12;
 const CAST_COOLDOWN = 0.45;
+const DUEL_DURATION = 90;
 const stageColliders = Object.freeze([
   Object.freeze({ id: "rear-wall", x: 0, y: 0, width: 800, height: 347 }),
   Object.freeze({
@@ -153,6 +154,8 @@ const game = {
   state: GameState.LEVEL_1,
   deltaTime: 0,
   stateTime: 0,
+  duelDuration: DUEL_DURATION,
+  duelTimeRemaining: DUEL_DURATION,
   selectedSpell: null,
   castCount: 0,
   lastCast: null,
@@ -176,9 +179,12 @@ const game = {
       this.state = nextState;
       this.stateTime = 0;
       rivalAI.phaseTime = 0;
-      if (nextState === GameState.LEVEL_1) {
-        trainingBarrier.elapsed = 0;
-        trainingBarrier.height = 0;
+      if (nextState === GameState.LEVEL_1 || nextState === GameState.LEVEL_2) {
+        this.duelTimeRemaining = DUEL_DURATION;
+        if (nextState === GameState.LEVEL_1) {
+          trainingBarrier.elapsed = 0;
+          trainingBarrier.height = 0;
+        }
       }
     }
   },
@@ -1044,6 +1050,17 @@ function updateWizardResources(deltaTime) {
   updateCooldownHud();
 }
 
+function updateDuelTimer(deltaTime) {
+  if (game.state !== GameState.LEVEL_1 && game.state !== GameState.LEVEL_2) {
+    return;
+  }
+
+  game.duelTimeRemaining = Math.max(0, game.duelTimeRemaining - deltaTime);
+  if (game.duelTimeRemaining === 0) {
+    game.transitionTo(GameState.LOSE);
+  }
+}
+
 function updateTrainingBarrier(deltaTime) {
   if (game.state !== GameState.LEVEL_1) {
     return;
@@ -1793,6 +1810,33 @@ function drawLevelLabel(target) {
   target.fillText(`LOW-HAZARD / BARRIER ${barrierState}`, 400, 576);
 }
 
+function drawDuelTimer(target) {
+  if (game.state === GameState.START) {
+    return;
+  }
+
+  const remainingSeconds = Math.ceil(game.duelTimeRemaining);
+  const minutes = Math.floor(remainingSeconds / 60);
+  const seconds = remainingSeconds % 60;
+  const timeText = `${String(minutes).padStart(2, "0")}:${String(
+    seconds,
+  ).padStart(2, "0")}`;
+  const color = remainingSeconds <= 10 ? "#ff7486" : "#f0d6a0";
+
+  target.save();
+  target.fillStyle = "rgba(19,18,27,0.92)";
+  target.fillRect(340, 99, 120, 32);
+  target.strokeStyle = color;
+  target.lineWidth = 1;
+  target.strokeRect(340.5, 99.5, 119, 31);
+  target.fillStyle = color;
+  target.font = "bold 13px sans-serif";
+  target.textAlign = "center";
+  target.textBaseline = "middle";
+  target.fillText(`DUEL ${timeText}`, 400, 115);
+  target.restore();
+}
+
 function drawRivalShield(target, timestamp) {
   if (rivalAI.phase !== "telegraph" && !rivalAI.shieldActive) {
     return;
@@ -1875,6 +1919,7 @@ function frame(timestamp) {
   updateTrainingBarrier(deltaTime);
   updateCollisionEffects(deltaTime);
   updateProjectiles(deltaTime);
+  updateDuelTimer(deltaTime);
   updateRivalAI(deltaTime);
 
   context.drawImage(arena, 0, 0);
@@ -1898,6 +1943,7 @@ function frame(timestamp) {
   drawHealthBars(context);
   drawLevelLabel(context);
   drawRivalStatus(context);
+  drawDuelTimer(context);
   window.requestAnimationFrame(frame);
 }
 
