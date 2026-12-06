@@ -83,6 +83,9 @@ const rivalAI = {
 const activeProjectiles = [];
 const collisionEffects = [];
 const projectileRadius = 10;
+const MAX_HEALTH = 100;
+const BASE_DAMAGE = 10;
+const COUNTER_BONUS = 10;
 const stageColliders = Object.freeze([
   Object.freeze({ id: "rear-wall", x: 0, y: 0, width: 800, height: 347 }),
   Object.freeze({
@@ -118,6 +121,10 @@ const game = {
   projectiles: activeProjectiles,
   collisionCount: 0,
   lastCollision: null,
+  clashCount: 0,
+  lastClash: null,
+  hitCount: 0,
+  lastHit: null,
   rivalAI,
   transitionTo(nextState) {
     if (!validStates.has(nextState)) {
@@ -757,6 +764,8 @@ const wizards = [
     x: 265,
     footY: 536,
     facing: 1,
+    health: MAX_HEALTH,
+    maxHealth: MAX_HEALTH,
     hitbox: { offsetX: -28, offsetY: -112, width: 56, height: 112 },
     colors: {
       shadow: "#1d2b54",
@@ -776,6 +785,8 @@ const wizards = [
     x: 535,
     footY: 536,
     facing: -1,
+    health: MAX_HEALTH,
+    maxHealth: MAX_HEALTH,
     hitbox: { offsetX: -28, offsetY: -112, width: 56, height: 112 },
     colors: {
       shadow: "#38233e",
@@ -791,6 +802,8 @@ const wizards = [
     element: Element.ICE,
   },
 ];
+
+game.wizards = wizards;
 
 function updateSpellButtons() {
   for (const button of document.querySelectorAll(".spell-button")) {
@@ -847,6 +860,8 @@ function spawnProjectile(element, source) {
     elapsed: 0,
     duration,
     radius: projectileRadius,
+    damage: BASE_DAMAGE,
+    removed: false,
   });
 }
 
@@ -926,17 +941,162 @@ function detectProjectileCollision(projectile) {
   return null;
 }
 
+function circlesOverlap(first, second) {
+  const distanceX = first.x - second.x;
+  const distanceY = first.y - second.y;
+  const combinedRadius = first.radius + second.radius;
+  return distanceX * distanceX + distanceY * distanceY <= combinedRadius ** 2;
+}
+
+function findProjectileClash(projectile) {
+  return activeProjectiles.find(
+    (other) =>
+      other !== projectile &&
+      !other.removed &&
+      other.source !== projectile.source &&
+      circlesOverlap(projectile, other),
+  );
+}
+
+function resolveProjectileClash(first, second) {
+  const firstBeatsSecond = game.hasElementalAdvantage(
+    first.element,
+    second.element,
+  );
+  const secondBeatsFirst = game.hasElementalAdvantage(
+    second.element,
+    first.element,
+  );
+  const sameElement = first.element === second.element;
+  const x = (first.x + second.x) / 2;
+  const y = (first.y + second.y) / 2;
+
+  game.clashCount += 1;
+  if (sameElement || firstBeatsSecond === secondBeatsFirst) {
+    first.removed = true;
+    second.removed = true;
+    const reason = sameElement
+      ? "same-element"
+      : firstBeatsSecond
+        ? "mutual-counter"
+        : "neutral";
+    game.lastClash = {
+      result: "cancelled",
+      reason,
+      elements: [first.element, second.element],
+      x,
+      y,
+    };
+    collisionEffects.push({
+      x,
+      y,
+      element: first.element,
+      blocked: true,
+      elapsed: 0,
+      duration: 0.3,
+    });
+    return;
+  }
+
+  const winner = firstBeatsSecond ? first : second;
+  const deflected = firstBeatsSecond ? second : first;
+  deflected.removed = true;
+  winner.damage += COUNTER_BONUS;
+  winner.countered = true;
+  game.lastClash = {
+    result: "counter",
+    winner: winner.element,
+    deflected: deflected.element,
+    x,
+    y,
+  };
+  collisionEffects.push({
+    x,
+    y,
+    element: winner.element,
+    blocked: true,
+    elapsed: 0,
+    duration: 0.3,
+  });
+}
+
+function resolveWizardHit(projectile, target) {
+  if (game.state === GameState.WIN || game.state === GameState.LOSE) {
+    return {
+      damage: 0,
+      blocked: true,
+      countered: false,
+      defenderElement: target.element,
+      result: "game-over",
+    };
+  }
+
+  const shieldActive = target.id === "rival" && rivalAI.shieldActive;
+  const defenderElement = shieldActive ? rivalAI.element : target.element;
+  const attackCounters = game.hasElementalAdvantage(
+    projectile.element,
+    defenderElement,
+  );
+  const defenseCounters = game.hasElementalAdvantage(
+    defenderElement,
+    projectile.element,
+  );
+  let blocked = false;
+  let countered = false;
+  let damage = projectile.damage;
+
+  if (shieldActive && projectile.element === defenderElement) {
+    blocked = true;
+  } else if (attackCounters && !defenseCounters) {
+    damage += COUNTER_BONUS;
+    countered = true;
+  } else if (defenseCounters && !attackCounters) {
+    blocked = true;
+  }
+
+  if (blocked) {
+    damage = 0;
+  } else {
+    target.health = Math.max(0, target.health - damage);
+  }
+
+  const result = {
+    damage,
+    blocked,
+    countered,
+    defenderElement,
+    result: blocked ? "deflected" : countered ? "counter" : "hit",
+  };
+  game.hitCount += 1;
+  game.lastHit = {
+    element: projectile.element,
+    source: projectile.source,
+    target: target.id,
+    ...result,
+    health: target.health,
+  };
+
+  if (target.health === 0) {
+    game.transitionTo(target.id === "player" ? GameState.LOSE : GameState.WIN);
+  }
+
+  return result;
+}
+
 function recordProjectileCollision(projectile, collision) {
-  const blocked =
-    collision.type === "wizard" &&
-    collision.target === "rival" &&
-    rivalAI.shieldActive;
+  const wizard =
+    collision.type === "wizard"
+      ? wizards.find((entry) => entry.id === collision.target)
+      : null;
+  const outcome = wizard
+    ? resolveWizardHit(projectile, wizard)
+    : { damage: 0, blocked: false, countered: false, result: "stage-impact" };
   const result = {
     element: projectile.element,
     source: projectile.source,
     target: collision.target,
     type: collision.type,
-    blocked,
+    ...outcome,
     x: projectile.x,
     y: projectile.y,
     at: performance.now(),
@@ -948,7 +1108,7 @@ function recordProjectileCollision(projectile, collision) {
     x: projectile.x,
     y: projectile.y,
     element: projectile.element,
-    blocked,
+    blocked: outcome.blocked,
     elapsed: 0,
     duration: 0.3,
   });
@@ -957,6 +1117,10 @@ function recordProjectileCollision(projectile, collision) {
 function updateProjectiles(deltaTime) {
   for (let index = activeProjectiles.length - 1; index >= 0; index -= 1) {
     const projectile = activeProjectiles[index];
+    if (projectile.removed) {
+      continue;
+    }
+
     const step = Math.min(deltaTime, projectile.duration - projectile.elapsed);
     const steps = Math.max(1, Math.ceil(step / (1 / 60)));
     const substep = step / steps;
@@ -970,16 +1134,31 @@ function updateProjectiles(deltaTime) {
       projectile.velocityY += projectile.gravity * substep;
       projectile.elapsed += substep;
 
+      const opponent = findProjectileClash(projectile);
+      if (opponent) {
+        resolveProjectileClash(projectile, opponent);
+        if (projectile.removed) {
+          collided = true;
+          break;
+        }
+      }
+
       const collision = detectProjectileCollision(projectile);
       if (collision) {
         recordProjectileCollision(projectile, collision);
-        activeProjectiles.splice(index, 1);
+        projectile.removed = true;
         collided = true;
         break;
       }
     }
 
     if (!collided && projectile.elapsed >= projectile.duration) {
+      projectile.removed = true;
+    }
+  }
+
+  for (let index = activeProjectiles.length - 1; index >= 0; index -= 1) {
+    if (activeProjectiles[index].removed) {
       activeProjectiles.splice(index, 1);
     }
   }
@@ -1023,6 +1202,10 @@ function advanceRivalPhase() {
 }
 
 function updateRivalAI(deltaTime) {
+  if (game.state === GameState.WIN || game.state === GameState.LOSE) {
+    return;
+  }
+
   rivalAI.phaseTime += deltaTime;
   while (rivalAI.phaseTime >= rivalPhaseDurations[rivalAI.phase]) {
     const overflow = rivalAI.phaseTime - rivalPhaseDurations[rivalAI.phase];
@@ -1196,6 +1379,34 @@ function drawCollisionEffects(target) {
   }
 }
 
+function drawHealthBars(target) {
+  const bars = [
+    { wizard: wizards[0], x: 16, label: "PLAYER", color: "#70e5a0" },
+    { wizard: wizards[1], x: 568, label: "RIVAL", color: "#ff7486" },
+  ];
+
+  for (const { wizard, x, label, color } of bars) {
+    const width = 216;
+    const healthRatio = wizard.health / wizard.maxHealth;
+    target.fillStyle = "rgba(19,18,27,0.88)";
+    target.fillRect(x, 550, width, 40);
+    target.strokeStyle = "rgba(215,190,135,0.65)";
+    target.lineWidth = 1;
+    target.strokeRect(x + 0.5, 550.5, width - 1, 39);
+    target.fillStyle = "#f0d6a0";
+    target.font = "bold 10px sans-serif";
+    target.textAlign = "left";
+    target.textBaseline = "middle";
+    target.fillText(label, x + 8, 561);
+    target.textAlign = "right";
+    target.fillText(`${wizard.health} / ${wizard.maxHealth}`, x + width - 8, 561);
+    target.fillStyle = "rgba(255,255,255,0.14)";
+    target.fillRect(x + 8, 572, width - 16, 9);
+    target.fillStyle = color;
+    target.fillRect(x + 8, 572, (width - 16) * healthRatio, 9);
+  }
+}
+
 function drawRivalShield(target, timestamp) {
   if (rivalAI.phase !== "telegraph" && !rivalAI.shieldActive) {
     return;
@@ -1292,6 +1503,7 @@ function frame(timestamp) {
   }
   drawProjectiles(context, timestamp);
   drawCollisionEffects(context);
+  drawHealthBars(context);
   drawRivalStatus(context);
   window.requestAnimationFrame(frame);
 }
