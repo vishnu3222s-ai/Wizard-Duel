@@ -81,6 +81,32 @@ const rivalAI = {
   lastCast: null,
 };
 const activeProjectiles = [];
+const collisionEffects = [];
+const projectileRadius = 10;
+const stageColliders = Object.freeze([
+  Object.freeze({ id: "rear-wall", x: 0, y: 0, width: 800, height: 347 }),
+  Object.freeze({
+    id: "rear-boundary",
+    x: 120,
+    y: 347,
+    width: 560,
+    height: 38,
+  }),
+  Object.freeze({
+    id: "left-boundary",
+    x: 45,
+    y: 355,
+    width: 92,
+    height: 223,
+  }),
+  Object.freeze({
+    id: "right-boundary",
+    x: 663,
+    y: 355,
+    width: 92,
+    height: 223,
+  }),
+]);
 
 const game = {
   state: GameState.START,
@@ -90,6 +116,8 @@ const game = {
   castCount: 0,
   lastCast: null,
   projectiles: activeProjectiles,
+  collisionCount: 0,
+  lastCollision: null,
   rivalAI,
   transitionTo(nextState) {
     if (!validStates.has(nextState)) {
@@ -725,9 +753,11 @@ drawAffinityLegend(arenaContext);
 
 const wizards = [
   {
+    id: "player",
     x: 265,
     footY: 536,
     facing: 1,
+    hitbox: { offsetX: -28, offsetY: -112, width: 56, height: 112 },
     colors: {
       shadow: "#1d2b54",
       cape: "#27355d",
@@ -742,9 +772,11 @@ const wizards = [
     element: Element.FIRE,
   },
   {
+    id: "rival",
     x: 535,
     footY: 536,
     facing: -1,
+    hitbox: { offsetX: -28, offsetY: -112, width: 56, height: 112 },
     colors: {
       shadow: "#38233e",
       cape: "#41243f",
@@ -814,6 +846,111 @@ function spawnProjectile(element, source) {
     gravity: 400,
     elapsed: 0,
     duration,
+    radius: projectileRadius,
+  });
+}
+
+function boundingBoxesOverlap(first, second) {
+  return (
+    first.x <= second.x + second.width &&
+    first.x + first.width >= second.x &&
+    first.y <= second.y + second.height &&
+    first.y + first.height >= second.y
+  );
+}
+
+function circleIntersectsBoundingBox(circle, box) {
+  const circleBounds = {
+    x: circle.x - circle.radius,
+    y: circle.y - circle.radius,
+    width: circle.radius * 2,
+    height: circle.radius * 2,
+  };
+  if (!boundingBoxesOverlap(circleBounds, box)) {
+    return false;
+  }
+
+  const closestX = Math.max(box.x, Math.min(circle.x, box.x + box.width));
+  const closestY = Math.max(box.y, Math.min(circle.y, box.y + box.height));
+  const distanceX = circle.x - closestX;
+  const distanceY = circle.y - closestY;
+  return distanceX * distanceX + distanceY * distanceY <= circle.radius ** 2;
+}
+
+function projectileOutsideArena(projectile) {
+  const floorTop = 378;
+  const floorBottom = 600;
+  if (
+    projectile.y - projectile.radius < floorTop ||
+    projectile.y + projectile.radius > floorBottom
+  ) {
+    return true;
+  }
+
+  const depth = (projectile.y - floorTop) / (floorBottom - floorTop);
+  const leftEdge = 120 * (1 - depth);
+  const rightEdge = 680 * (1 - depth) + 800 * depth;
+  return (
+    projectile.x - projectile.radius < leftEdge ||
+    projectile.x + projectile.radius > rightEdge
+  );
+}
+
+function detectProjectileCollision(projectile) {
+  const wall = stageColliders.find((collider) =>
+    circleIntersectsBoundingBox(projectile, collider),
+  );
+  if (wall) {
+    return { type: "stage", target: wall.id };
+  }
+
+  if (projectileOutsideArena(projectile)) {
+    return { type: "stage", target: "arena-edge" };
+  }
+
+  const target = wizards.find((wizard) => wizard.id !== projectile.source);
+  if (!target) {
+    return null;
+  }
+
+  const box = {
+    x: target.x + target.hitbox.offsetX,
+    y: target.footY + target.hitbox.offsetY,
+    width: target.hitbox.width,
+    height: target.hitbox.height,
+  };
+  if (circleIntersectsBoundingBox(projectile, box)) {
+    return { type: "wizard", target: target.id };
+  }
+
+  return null;
+}
+
+function recordProjectileCollision(projectile, collision) {
+  const blocked =
+    collision.type === "wizard" &&
+    collision.target === "rival" &&
+    rivalAI.shieldActive;
+  const result = {
+    element: projectile.element,
+    source: projectile.source,
+    target: collision.target,
+    type: collision.type,
+    blocked,
+    x: projectile.x,
+    y: projectile.y,
+    at: performance.now(),
+  };
+
+  game.collisionCount += 1;
+  game.lastCollision = result;
+  collisionEffects.push({
+    x: projectile.x,
+    y: projectile.y,
+    element: projectile.element,
+    blocked,
+    elapsed: 0,
+    duration: 0.3,
   });
 }
 
@@ -821,15 +958,38 @@ function updateProjectiles(deltaTime) {
   for (let index = activeProjectiles.length - 1; index >= 0; index -= 1) {
     const projectile = activeProjectiles[index];
     const step = Math.min(deltaTime, projectile.duration - projectile.elapsed);
+    const steps = Math.max(1, Math.ceil(step / (1 / 60)));
+    const substep = step / steps;
+    let collided = false;
 
-    projectile.x += projectile.velocityX * step;
-    projectile.y +=
-      projectile.velocityY * step + 0.5 * projectile.gravity * step * step;
-    projectile.velocityY += projectile.gravity * step;
-    projectile.elapsed += deltaTime;
+    for (let stepIndex = 0; stepIndex < steps; stepIndex += 1) {
+      projectile.x += projectile.velocityX * substep;
+      projectile.y +=
+        projectile.velocityY * substep +
+        0.5 * projectile.gravity * substep * substep;
+      projectile.velocityY += projectile.gravity * substep;
+      projectile.elapsed += substep;
 
-    if (projectile.elapsed >= projectile.duration) {
+      const collision = detectProjectileCollision(projectile);
+      if (collision) {
+        recordProjectileCollision(projectile, collision);
+        activeProjectiles.splice(index, 1);
+        collided = true;
+        break;
+      }
+    }
+
+    if (!collided && projectile.elapsed >= projectile.duration) {
       activeProjectiles.splice(index, 1);
+    }
+  }
+}
+
+function updateCollisionEffects(deltaTime) {
+  for (let index = collisionEffects.length - 1; index >= 0; index -= 1) {
+    collisionEffects[index].elapsed += deltaTime;
+    if (collisionEffects[index].elapsed >= collisionEffects[index].duration) {
+      collisionEffects.splice(index, 1);
     }
   }
 }
@@ -999,6 +1159,43 @@ function drawProjectiles(target, timestamp) {
   }
 }
 
+function drawCollisionEffects(target) {
+  for (const effect of collisionEffects) {
+    const progress = effect.elapsed / effect.duration;
+    const radius = 5 + progress * 18;
+
+    target.save();
+    target.globalAlpha = 1 - progress;
+    target.strokeStyle = effect.blocked
+      ? "#ffffff"
+      : ELEMENT_INFO[effect.element].color;
+    target.lineWidth = effect.blocked ? 3 : 2;
+    target.beginPath();
+    target.arc(effect.x, effect.y, radius, 0, Math.PI * 2);
+    target.stroke();
+
+    target.lineWidth = 2;
+    for (let ray = 0; ray < 4; ray += 1) {
+      const angle = (Math.PI * ray) / 2 + Math.PI / 4;
+      target.beginPath();
+      target.moveTo(
+        effect.x + Math.cos(angle) * radius,
+        effect.y + Math.sin(angle) * radius,
+      );
+      target.lineTo(
+        effect.x + Math.cos(angle) * (radius + 5),
+        effect.y + Math.sin(angle) * (radius + 5),
+      );
+      target.stroke();
+    }
+
+    if (effect.blocked) {
+      drawElementIcon(target, effect.element, effect.x, effect.y, 13);
+    }
+    target.restore();
+  }
+}
+
 function drawRivalShield(target, timestamp) {
   if (rivalAI.phase !== "telegraph" && !rivalAI.shieldActive) {
     return;
@@ -1077,6 +1274,7 @@ function frame(timestamp) {
 
   game.deltaTime = deltaTime;
   game.stateTime += deltaTime;
+  updateCollisionEffects(deltaTime);
   updateProjectiles(deltaTime);
   updateRivalAI(deltaTime);
 
@@ -1093,6 +1291,7 @@ function frame(timestamp) {
     );
   }
   drawProjectiles(context, timestamp);
+  drawCollisionEffects(context);
   drawRivalStatus(context);
   window.requestAnimationFrame(frame);
 }
