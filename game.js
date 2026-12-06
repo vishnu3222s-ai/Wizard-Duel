@@ -188,6 +188,7 @@ const game = {
   stateTime: 0,
   duelDuration: DUEL_DURATION,
   duelTimeRemaining: DUEL_DURATION,
+  score: 0,
   selectedSpell: null,
   castCount: 0,
   lastCast: null,
@@ -203,6 +204,9 @@ const game = {
   trainingBarrier,
   levelTwoBarriers,
   rivalAI,
+  restart() {
+    restartGame();
+  },
   transitionTo(nextState) {
     if (!validStates.has(nextState)) {
       throw new RangeError(`Unknown game state: ${nextState}`);
@@ -780,7 +784,7 @@ function drawAffinityLegend(target) {
   target.font = "bold 10px sans-serif";
   target.textAlign = "left";
   target.textBaseline = "middle";
-  target.fillText("ELEMENTAL AFFINITIES", 24, 27);
+  target.fillText("ELEMENTAL WEAKNESSES", 24, 27);
   target.fillStyle = "rgba(255,255,255,0.48)";
   target.font = "9px sans-serif";
   target.fillText("ATTACKER > TARGET", 24, 40);
@@ -1045,6 +1049,49 @@ const wizards = [
 
 game.wizards = wizards;
 
+function restartGame() {
+  game.state = GameState.LEVEL_1;
+  game.deltaTime = 0;
+  game.stateTime = 0;
+  game.duelDuration = DUEL_DURATION;
+  game.duelTimeRemaining = DUEL_DURATION;
+  game.score = 0;
+  game.selectedSpell = null;
+  game.castCount = 0;
+  game.lastCast = null;
+  game.collisionCount = 0;
+  game.lastCollision = null;
+  game.clashCount = 0;
+  game.lastClash = null;
+  game.hitCount = 0;
+  game.lastHit = null;
+  game.castCooldownRemaining = 0;
+
+  for (const wizard of wizards) {
+    wizard.health = wizard.maxHealth;
+    wizard.mana = wizard.maxMana;
+  }
+
+  activeProjectiles.length = 0;
+  collisionEffects.length = 0;
+  rivalAI.phase = "telegraph";
+  rivalAI.phaseTime = 0;
+  rivalAI.sequenceIndex = 0;
+  rivalAI.element = rivalSequence[0];
+  rivalAI.shieldActive = false;
+  rivalAI.castCount = 0;
+  rivalAI.lastCast = null;
+  trainingBarrier.elapsed = 0;
+  trainingBarrier.height = 0;
+  for (const barrier of levelTwoBarriers) {
+    barrier.elapsed = 0;
+    barrier.height = 0;
+  }
+
+  updateSpellButtons();
+  updateCooldownHud();
+}
+
 function canPlayerCast() {
   return (
     game.state !== GameState.WIN &&
@@ -1126,6 +1173,10 @@ for (const button of document.querySelectorAll(".spell-button")) {
   });
 }
 
+document.querySelector(".restart-button").addEventListener("click", () => {
+  game.restart();
+});
+
 document.addEventListener("keydown", (event) => {
   if (event.defaultPrevented || event.repeat) {
     return;
@@ -1141,6 +1192,11 @@ document.addEventListener("keydown", (event) => {
   }
 
   const key = event.key.toLowerCase();
+  if (key === "r") {
+    event.preventDefault();
+    game.restart();
+    return;
+  }
   const spell = spellControls.find((control) => control.keys.includes(key));
   if (spell) {
     event.preventDefault();
@@ -1466,6 +1522,9 @@ function resolveWizardHit(projectile, target) {
     damage = 0;
   } else {
     target.health = Math.max(0, target.health - damage);
+    if (projectile.source === "player" && target.id === "rival") {
+      game.score += damage;
+    }
   }
 
   const result = {
@@ -1914,18 +1973,27 @@ function drawDuelTimer(target) {
     seconds,
   ).padStart(2, "0")}`;
   const color = remainingSeconds <= 10 ? "#ff7486" : "#f0d6a0";
+  const scoreText = String(Math.floor(game.score)).padStart(5, "0");
 
   target.save();
   target.fillStyle = "rgba(19,18,27,0.92)";
-  target.fillRect(340, 99, 120, 32);
+  target.fillRect(323, 99, 154, 52);
   target.strokeStyle = color;
   target.lineWidth = 1;
-  target.strokeRect(340.5, 99.5, 119, 31);
+  target.strokeRect(323.5, 99.5, 153, 51);
+  target.strokeStyle = "rgba(215,190,135,0.3)";
+  target.beginPath();
+  target.moveTo(331, 124);
+  target.lineTo(469, 124);
+  target.stroke();
   target.fillStyle = color;
-  target.font = "bold 13px sans-serif";
+  target.font = "bold 12px sans-serif";
   target.textAlign = "center";
   target.textBaseline = "middle";
-  target.fillText(`DUEL ${timeText}`, 400, 115);
+  target.fillText(`DUEL ${timeText}`, 400, 112);
+  target.fillStyle = "#d9c9a7";
+  target.font = "bold 9px sans-serif";
+  target.fillText(`SCORE ${scoreText}`, 400, 137);
   target.restore();
 }
 

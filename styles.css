@@ -41,6 +41,42 @@ canvas {
   background: #000;
 }
 
+.restart-button {
+  position: absolute;
+  top: 24.5%;
+  left: 1.5%;
+  z-index: 2;
+  display: flex;
+  width: 14%;
+  min-width: 54px;
+  height: 5%;
+  min-height: 20px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px;
+  border: 1px solid rgba(215, 190, 135, 0.7);
+  border-radius: 4px;
+  background: rgba(19, 18, 27, 0.92);
+  color: #f0d6a0;
+  font: 700 clamp(8px, 1.3vw, 10px)/1 sans-serif;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.restart-button kbd {
+  color: #9cabbc;
+  font: inherit;
+}
+
+.restart-button:hover {
+  background: rgba(72, 65, 75, 0.98);
+}
+
+.restart-button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
 .spell-controls {
   position: absolute;
   top: 12px;
