@@ -306,9 +306,214 @@ function drawBoundaryWalls(target) {
   }
 }
 
+function drawWizard(target, x, footY, facing, colors) {
+  target.save();
+  target.translate(x, footY);
+  target.scale(facing, 1);
+
+  target.fillStyle = "rgba(10,9,17,0.42)";
+  target.beginPath();
+  target.ellipse(0, 1, 33, 8, 0, 0, Math.PI * 2);
+  target.fill();
+
+  const staffGlow = target.createRadialGradient(-39, -130, 2, -39, -130, 24);
+  staffGlow.addColorStop(0, colors.glow);
+  staffGlow.addColorStop(1, "rgba(255,255,255,0)");
+  target.fillStyle = staffGlow;
+  target.fillRect(-65, -156, 52, 52);
+
+  target.strokeStyle = "#493528";
+  target.lineWidth = 6;
+  target.lineCap = "round";
+  target.beginPath();
+  target.moveTo(-39, -132);
+  target.lineTo(-34, -8);
+  target.stroke();
+  target.strokeStyle = colors.trim;
+  target.lineWidth = 2;
+  target.beginPath();
+  target.moveTo(-37, -96);
+  target.lineTo(-35, -90);
+  target.moveTo(-35, -24);
+  target.lineTo(-34, -18);
+  target.stroke();
+
+  target.fillStyle = colors.glow;
+  target.beginPath();
+  target.arc(-39, -132, 7, 0, Math.PI * 2);
+  target.fill();
+  target.strokeStyle = colors.trim;
+  target.lineWidth = 2;
+  target.beginPath();
+  target.arc(-39, -132, 11, 0, Math.PI * 2);
+  target.stroke();
+
+  target.fillStyle = "#221f2a";
+  target.beginPath();
+  target.ellipse(-11, -7, 12, 6, -0.12, 0, Math.PI * 2);
+  target.ellipse(12, -7, 12, 6, 0.12, 0, Math.PI * 2);
+  target.fill();
+  target.fillStyle = colors.trim;
+  target.fillRect(-19, -11, 13, 2);
+  target.fillRect(6, -11, 13, 2);
+
+  target.fillStyle = colors.cape;
+  target.beginPath();
+  target.moveTo(-17, -83);
+  target.quadraticCurveTo(-36, -72, -37, -42);
+  target.lineTo(-30, -12);
+  target.quadraticCurveTo(-13, -17, 0, -11);
+  target.quadraticCurveTo(16, -16, 29, -10);
+  target.lineTo(35, -40);
+  target.quadraticCurveTo(32, -69, 17, -83);
+  target.closePath();
+  target.fill();
+
+  const robe = target.createLinearGradient(-30, 0, 29, 0);
+  robe.addColorStop(0, colors.shadow);
+  robe.addColorStop(0.52, colors.robes);
+  robe.addColorStop(1, colors.shadow);
+  target.fillStyle = robe;
+  target.beginPath();
+  target.moveTo(-19, -78);
+  target.quadraticCurveTo(-29, -67, -24, -45);
+  target.lineTo(-31, -8);
+  target.quadraticCurveTo(0, -1, 29, -8);
+  target.lineTo(22, -46);
+  target.quadraticCurveTo(28, -67, 17, -78);
+  target.closePath();
+  target.fill();
+
+  target.strokeStyle = colors.trim;
+  target.lineWidth = 2;
+  target.beginPath();
+  target.moveTo(-29, -9);
+  target.quadraticCurveTo(0, -3, 28, -9);
+  target.stroke();
+  target.beginPath();
+  target.moveTo(0, -69);
+  target.lineTo(-3, -11);
+  target.stroke();
+
+  target.fillStyle = colors.trim;
+  target.beginPath();
+  target.arc(0, -69, 5, 0, Math.PI * 2);
+  target.fill();
+  target.fillStyle = colors.glow;
+  target.beginPath();
+  target.arc(0, -69, 2, 0, Math.PI * 2);
+  target.fill();
+
+  target.fillStyle = colors.robes;
+  target.beginPath();
+  target.moveTo(13, -70);
+  target.quadraticCurveTo(25, -69, 31, -57);
+  target.lineTo(39, -51);
+  target.lineTo(33, -44);
+  target.lineTo(21, -49);
+  target.lineTo(15, -56);
+  target.closePath();
+  target.fill();
+  target.fillStyle = colors.skin;
+  target.beginPath();
+  target.arc(37, -48, 5, 0, Math.PI * 2);
+  target.fill();
+
+  target.fillStyle = colors.skin;
+  target.beginPath();
+  target.ellipse(0, -94, 15, 19, 0, 0, Math.PI * 2);
+  target.fill();
+
+  target.fillStyle = colors.beard;
+  target.beginPath();
+  target.moveTo(-11, -84);
+  target.quadraticCurveTo(0, -79, 12, -85);
+  target.lineTo(9, -72);
+  target.lineTo(2, -65);
+  target.lineTo(-7, -72);
+  target.closePath();
+  target.fill();
+
+  target.fillStyle = "#241f2b";
+  target.beginPath();
+  target.arc(6, -97, 2, 0, Math.PI * 2);
+  target.fill();
+  target.fillStyle = colors.glow;
+  target.beginPath();
+  target.arc(7, -97, 1, 0, Math.PI * 2);
+  target.fill();
+  target.fillStyle = colors.skin;
+  target.beginPath();
+  target.moveTo(12, -94);
+  target.lineTo(19, -90);
+  target.lineTo(12, -87);
+  target.closePath();
+  target.fill();
+
+  target.fillStyle = colors.hat;
+  target.beginPath();
+  target.moveTo(-25, -108);
+  target.quadraticCurveTo(-15, -115, -3, -114);
+  target.lineTo(4, -153);
+  target.quadraticCurveTo(10, -134, 29, -115);
+  target.quadraticCurveTo(18, -107, -25, -108);
+  target.closePath();
+  target.fill();
+  target.strokeStyle = colors.trim;
+  target.lineWidth = 3;
+  target.beginPath();
+  target.ellipse(1, -110, 29, 6, -0.05, 0, Math.PI * 2);
+  target.stroke();
+  target.fillStyle = colors.trim;
+  target.beginPath();
+  target.ellipse(1, -114, 28, 6, -0.05, Math.PI, Math.PI * 2);
+  target.fill();
+  target.strokeStyle = "rgba(255,255,255,0.28)";
+  target.lineWidth = 2;
+  target.beginPath();
+  target.moveTo(-10, -112);
+  target.quadraticCurveTo(0, -127, 5, -143);
+  target.stroke();
+
+  target.restore();
+}
+
 drawBackWall(arenaContext);
 drawFloor(arenaContext);
 drawBoundaryWalls(arenaContext);
+
+const wizards = [
+  {
+    x: 265,
+    footY: 536,
+    facing: 1,
+    colors: {
+      shadow: "#1d2b54",
+      cape: "#27355d",
+      robes: "#405ba1",
+      hat: "#38528e",
+      trim: "#e1bd7b",
+      skin: "#e6b68f",
+      beard: "#e4d8c8",
+      glow: "#82e9ff",
+    },
+  },
+  {
+    x: 535,
+    footY: 536,
+    facing: -1,
+    colors: {
+      shadow: "#38233e",
+      cape: "#41243f",
+      robes: "#783b61",
+      hat: "#69334f",
+      trim: "#d99b73",
+      skin: "#dcb39f",
+      beard: "#d7cde0",
+      glow: "#ff8b79",
+    },
+  },
+];
 
 let previousFrameTime = null;
 
@@ -321,6 +526,15 @@ function frame(timestamp) {
   game.stateTime += deltaTime;
 
   context.drawImage(arena, 0, 0);
+  for (const wizard of wizards) {
+    drawWizard(
+      context,
+      wizard.x,
+      wizard.footY,
+      wizard.facing,
+      wizard.colors,
+    );
+  }
   window.requestAnimationFrame(frame);
 }
 
