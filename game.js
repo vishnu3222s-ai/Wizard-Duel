@@ -92,6 +92,8 @@ const rivalAI = {
 };
 const activeProjectiles = [];
 const collisionEffects = [];
+const spellParticles = [];
+const floatingPopups = [];
 const projectileRadius = 10;
 const MAX_HEALTH = 100;
 const BASE_DAMAGE = 10;
@@ -1074,6 +1076,8 @@ function restartGame() {
 
   activeProjectiles.length = 0;
   collisionEffects.length = 0;
+  spellParticles.length = 0;
+  floatingPopups.length = 0;
   rivalAI.phase = "telegraph";
   rivalAI.phaseTime = 0;
   rivalAI.sequenceIndex = 0;
@@ -1231,6 +1235,56 @@ function spawnProjectile(element, source) {
     radius: projectileRadius,
     damage,
     removed: false,
+  });
+}
+
+function spawnTrailParticle(projectile) {
+  const direction = Math.sign(projectile.velocityX);
+  spellParticles.push({
+    x: projectile.x - direction * 11,
+    y: projectile.y + (Math.random() - 0.5) * 8,
+    velocityX: -direction * (24 + Math.random() * 32),
+    velocityY: (Math.random() - 0.5) * 24,
+    gravity: 0,
+    size: 1.5 + Math.random() * 2,
+    elapsed: 0,
+    duration: 0.16 + Math.random() * 0.12,
+    color: ELEMENT_INFO[projectile.element].color,
+    kind: "trail",
+  });
+}
+
+function spawnImpactBurst(x, y, element, blocked) {
+  const count = blocked ? 12 : 18;
+  for (let index = 0; index < count; index += 1) {
+    const angle = (Math.PI * 2 * index) / count + (Math.random() - 0.5) * 0.35;
+    const speed = 55 + Math.random() * 145;
+    spellParticles.push({
+      x,
+      y,
+      velocityX: Math.cos(angle) * speed,
+      velocityY: Math.sin(angle) * speed - 18,
+      gravity: blocked ? 70 : 125,
+      size: 2 + Math.random() * 3,
+      elapsed: 0,
+      duration: 0.3 + Math.random() * 0.3,
+      color:
+        blocked && index % 3 === 0
+          ? "#ffffff"
+          : ELEMENT_INFO[element].color,
+      kind: "burst",
+    });
+  }
+}
+
+function spawnFloatingPopup(x, y, text, color) {
+  floatingPopups.push({
+    x,
+    y,
+    text,
+    color,
+    elapsed: 0,
+    duration: 1.35,
   });
 }
 
@@ -1456,6 +1510,8 @@ function resolveProjectileClash(first, second) {
       elapsed: 0,
       duration: 0.3,
     });
+    spawnImpactBurst(x, y, first.element, true);
+    spawnFloatingPopup(x, y - 10, "BLOCKED", "#ffffff");
     return;
   }
 
@@ -1479,6 +1535,13 @@ function resolveProjectileClash(first, second) {
     elapsed: 0,
     duration: 0.3,
   });
+  spawnImpactBurst(x, y, winner.element, false);
+  spawnFloatingPopup(
+    x,
+    y - 10,
+    "SUPER EFFECTIVE!",
+    ELEMENT_INFO[winner.element].color,
+  );
 }
 
 function resolveWizardHit(projectile, target) {
@@ -1542,6 +1605,20 @@ function resolveWizardHit(projectile, target) {
     ...result,
     health: target.health,
   };
+  spawnFloatingPopup(
+    target.x,
+    target.footY - 112,
+    blocked
+      ? "BLOCKED"
+      : countered
+        ? `SUPER EFFECTIVE! -${damage}`
+        : `-${damage} HP`,
+    blocked
+      ? "#ffffff"
+      : countered
+        ? "#ffe45b"
+        : ELEMENT_INFO[projectile.element].color,
+  );
 
   if (target.health === 0) {
     if (target.id === "player") {
@@ -1593,6 +1670,20 @@ function recordProjectileCollision(projectile, collision) {
     elapsed: 0,
     duration: 0.3,
   });
+  spawnImpactBurst(
+    projectile.x,
+    projectile.y,
+    projectile.element,
+    outcome.blocked || collision.type === "stage",
+  );
+  if (!wizard && collision.target !== "arena-edge") {
+    spawnFloatingPopup(
+      projectile.x,
+      projectile.y - 10,
+      "BLOCKED",
+      "#ffffff",
+    );
+  }
 }
 
 function updateProjectiles(deltaTime) {
@@ -1602,6 +1693,7 @@ function updateProjectiles(deltaTime) {
       continue;
     }
 
+    spawnTrailParticle(projectile);
     const step = Math.min(deltaTime, projectile.duration - projectile.elapsed);
     const steps = Math.max(1, Math.ceil(step / (1 / 60)));
     const substep = step / steps;
@@ -1650,6 +1742,28 @@ function updateCollisionEffects(deltaTime) {
     collisionEffects[index].elapsed += deltaTime;
     if (collisionEffects[index].elapsed >= collisionEffects[index].duration) {
       collisionEffects.splice(index, 1);
+    }
+  }
+}
+
+function updateSpellVfx(deltaTime) {
+  for (let index = spellParticles.length - 1; index >= 0; index -= 1) {
+    const particle = spellParticles[index];
+    particle.elapsed += deltaTime;
+    if (particle.elapsed >= particle.duration) {
+      spellParticles.splice(index, 1);
+      continue;
+    }
+
+    particle.x += particle.velocityX * deltaTime;
+    particle.y += particle.velocityY * deltaTime;
+    particle.velocityY += particle.gravity * deltaTime;
+  }
+
+  for (let index = floatingPopups.length - 1; index >= 0; index -= 1) {
+    floatingPopups[index].elapsed += deltaTime;
+    if (floatingPopups[index].elapsed >= floatingPopups[index].duration) {
+      floatingPopups.splice(index, 1);
     }
   }
 }
@@ -1713,12 +1827,20 @@ function drawProjectile(target, projectile, timestamp) {
   trail.addColorStop(0, "rgba(255,255,255,0)");
   trail.addColorStop(1, color);
   target.strokeStyle = trail;
-  target.lineWidth = 4;
   target.lineCap = "round";
+  target.globalCompositeOperation = "lighter";
+  target.shadowBlur = 26;
+  target.lineWidth = 9;
   target.beginPath();
   target.moveTo(-32, 0);
   target.lineTo(-8, 0);
   target.stroke();
+
+  target.shadowBlur = 8;
+  target.lineWidth = 3;
+  target.stroke();
+  target.globalCompositeOperation = "source-over";
+  target.shadowBlur = 18;
 
   switch (projectile.element) {
     case Element.FIRE: {
@@ -1821,6 +1943,48 @@ function drawProjectile(target, projectile, timestamp) {
 function drawProjectiles(target, timestamp) {
   for (const projectile of activeProjectiles) {
     drawProjectile(target, projectile, timestamp);
+  }
+}
+
+function drawSpellParticles(target) {
+  for (const particle of spellParticles) {
+    const progress = particle.elapsed / particle.duration;
+    const radius = particle.size * (1 - progress * 0.7);
+
+    target.save();
+    target.globalCompositeOperation = "lighter";
+    target.globalAlpha = 1 - progress;
+    target.shadowColor = particle.color;
+    target.shadowBlur = particle.kind === "trail" ? 9 : 13;
+    target.fillStyle = particle.color;
+    target.beginPath();
+    target.arc(particle.x, particle.y, radius, 0, Math.PI * 2);
+    target.fill();
+    target.restore();
+  }
+}
+
+function drawFloatingPopups(target) {
+  for (const popup of floatingPopups) {
+    const progress = popup.elapsed / popup.duration;
+    const fadeStart = 0.68;
+    const alpha =
+      progress <= fadeStart ? 1 : (1 - progress) / (1 - fadeStart);
+    const y = popup.y - progress * 32;
+
+    target.save();
+    target.globalAlpha = alpha;
+    target.font = "bold 14px sans-serif";
+    target.textAlign = "center";
+    target.textBaseline = "middle";
+    target.lineWidth = 3;
+    target.strokeStyle = "rgba(19,18,27,0.9)";
+    target.shadowColor = popup.color;
+    target.shadowBlur = 10;
+    target.strokeText(popup.text, popup.x, y);
+    target.fillStyle = popup.color;
+    target.fillText(popup.text, popup.x, y);
+    target.restore();
   }
 }
 
@@ -2079,6 +2243,7 @@ function frame(timestamp) {
   updateStageBarriers(deltaTime);
   updateCollisionEffects(deltaTime);
   updateProjectiles(deltaTime);
+  updateSpellVfx(deltaTime);
   updateDuelTimer(deltaTime);
   updateRivalAI(deltaTime);
 
@@ -2101,7 +2266,9 @@ function frame(timestamp) {
     );
   }
   drawProjectiles(context, timestamp);
+  drawSpellParticles(context);
   drawCollisionEffects(context);
+  drawFloatingPopups(context);
   drawHealthBars(context);
   drawLevelLabel(context);
   drawRivalStatus(context);
