@@ -59,6 +59,27 @@ const spellControls = Object.freeze([
     keys: Object.freeze(["3", "e"]),
   }),
 ]);
+const rivalSequence = Object.freeze([
+  Element.WATER,
+  Element.LIGHTNING,
+  Element.NATURE,
+  Element.FIRE,
+  Element.ICE,
+]);
+const rivalPhaseDurations = Object.freeze({
+  telegraph: 1.25,
+  casting: 0.65,
+  shield: 0.9,
+});
+const rivalAI = {
+  phase: "telegraph",
+  phaseTime: 0,
+  sequenceIndex: 0,
+  element: rivalSequence[0],
+  shieldActive: false,
+  castCount: 0,
+  lastCast: null,
+};
 const activeSpells = [];
 
 const game = {
@@ -68,6 +89,7 @@ const game = {
   selectedSpell: null,
   castCount: 0,
   lastCast: null,
+  rivalAI,
   transitionTo(nextState) {
     if (!validStates.has(nextState)) {
       throw new RangeError(`Unknown game state: ${nextState}`);
@@ -93,7 +115,12 @@ const game = {
     this.selectedSpell = element;
     this.castCount += 1;
     this.lastCast = { element, castAt: performance.now() };
-    activeSpells.push({ element, elapsed: 0, duration: 0.65 });
+    activeSpells.push({
+      element,
+      elapsed: 0,
+      duration: 0.65,
+      source: "player",
+    });
     updateSpellButtons();
   },
 };
@@ -784,10 +811,55 @@ function updateSpellCasts(deltaTime) {
   }
 }
 
+function setRivalPhase(phase) {
+  rivalAI.phase = phase;
+  rivalAI.phaseTime = 0;
+  rivalAI.shieldActive = phase === "shield";
+}
+
+function advanceRivalPhase() {
+  if (rivalAI.phase === "telegraph") {
+    setRivalPhase("casting");
+    activeSpells.push({
+      element: rivalAI.element,
+      elapsed: 0,
+      duration: rivalPhaseDurations.casting,
+      source: "rival",
+    });
+    rivalAI.castCount += 1;
+    rivalAI.lastCast = {
+      element: rivalAI.element,
+      castAt: performance.now(),
+    };
+    return;
+  }
+
+  if (rivalAI.phase === "casting") {
+    setRivalPhase("shield");
+    return;
+  }
+
+  rivalAI.sequenceIndex = (rivalAI.sequenceIndex + 1) % rivalSequence.length;
+  rivalAI.element = rivalSequence[rivalAI.sequenceIndex];
+  setRivalPhase("telegraph");
+}
+
+function updateRivalAI(deltaTime) {
+  rivalAI.phaseTime += deltaTime;
+  while (rivalAI.phaseTime >= rivalPhaseDurations[rivalAI.phase]) {
+    const overflow = rivalAI.phaseTime - rivalPhaseDurations[rivalAI.phase];
+    advanceRivalPhase();
+    rivalAI.phaseTime = overflow;
+  }
+}
+
 function drawSpellCasts(target) {
   for (const spell of activeSpells) {
     const progress = spell.elapsed / spell.duration;
-    const x = 302 + (498 - 302) * progress;
+    const direction = spell.source === "rival" ? -1 : 1;
+    const startX = direction === 1 ? 302 : 498;
+    const endX = direction === 1 ? 498 : 302;
+    const x = startX + (endX - startX) * progress;
     const y = 488 - Math.sin(progress * Math.PI) * 28;
     const color = ELEMENT_INFO[spell.element].color;
     const opacity = 1 - progress * 0.45;
@@ -800,8 +872,8 @@ function drawSpellCasts(target) {
     target.shadowColor = color;
     target.shadowBlur = 12;
     target.beginPath();
-    target.moveTo(x - 25, y + 6);
-    target.lineTo(x - 8, y + 2);
+    target.moveTo(x - direction * 25, y + 6);
+    target.lineTo(x - direction * 8, y + 2);
     target.stroke();
 
     const glow = target.createRadialGradient(x, y, 1, x, y, 23);
@@ -815,6 +887,75 @@ function drawSpellCasts(target) {
   }
 }
 
+function drawRivalShield(target, timestamp) {
+  if (rivalAI.phase !== "telegraph" && !rivalAI.shieldActive) {
+    return;
+  }
+
+  const info = ELEMENT_INFO[rivalAI.element];
+  const isTelegraph = rivalAI.phase === "telegraph";
+  const pulse = (Math.sin(timestamp / 110) + 1) / 2;
+
+  target.save();
+  target.globalAlpha = isTelegraph ? 0.32 + pulse * 0.2 : 0.72;
+  target.fillStyle = info.aura;
+  target.beginPath();
+  target.ellipse(535, 463, 49, 77, 0, 0, Math.PI * 2);
+  target.fill();
+
+  target.strokeStyle = info.color;
+  target.lineWidth = isTelegraph ? 2 : 4;
+  target.setLineDash(isTelegraph ? [6, 5] : []);
+  target.shadowColor = info.color;
+  target.shadowBlur = isTelegraph ? 9 + pulse * 8 : 16;
+  target.beginPath();
+  target.ellipse(535, 463, 49 + pulse * 2, 77 + pulse * 2, 0, 0, Math.PI * 2);
+  target.stroke();
+  target.restore();
+}
+
+function drawRivalStatus(target) {
+  const info = ELEMENT_INFO[rivalAI.element];
+  const duration = rivalPhaseDurations[rivalAI.phase];
+  const progress = Math.min(rivalAI.phaseTime / duration, 1);
+  const heading =
+    rivalAI.phase === "telegraph"
+      ? "RIVAL TELEGRAPH"
+      : rivalAI.phase === "casting"
+        ? "RIVAL CASTING"
+        : "RIVAL SHIELDED";
+  const status =
+    rivalAI.phase === "telegraph"
+      ? `${rivalAI.element} SPELL IN ${Math.max(
+          0,
+          duration - rivalAI.phaseTime,
+        ).toFixed(1)}s`
+      : rivalAI.phase === "casting"
+        ? `${rivalAI.element} SPELL RELEASED`
+        : `${rivalAI.element} SHIELD ACTIVE`;
+
+  target.fillStyle = "rgba(19,18,27,0.9)";
+  target.fillRect(266, 12, 274, 76);
+  target.strokeStyle = info.color;
+  target.lineWidth = 1;
+  target.strokeRect(266.5, 12.5, 273, 75);
+
+  target.fillStyle = "#f0d6a0";
+  target.font = "bold 10px sans-serif";
+  target.textAlign = "left";
+  target.textBaseline = "middle";
+  target.fillText(heading, 280, 27);
+  drawElementIcon(target, rivalAI.element, 294, 54, 20);
+  target.fillStyle = info.color;
+  target.font = "bold 11px sans-serif";
+  target.fillText(status, 311, 54);
+
+  target.fillStyle = "rgba(255,255,255,0.15)";
+  target.fillRect(280, 72, 246, 5);
+  target.fillStyle = info.color;
+  target.fillRect(280, 72, 246 * progress, 5);
+}
+
 let previousFrameTime = null;
 
 function frame(timestamp) {
@@ -825,8 +966,10 @@ function frame(timestamp) {
   game.deltaTime = deltaTime;
   game.stateTime += deltaTime;
   updateSpellCasts(deltaTime);
+  updateRivalAI(deltaTime);
 
   context.drawImage(arena, 0, 0);
+  drawRivalShield(context, timestamp);
   for (const wizard of wizards) {
     drawWizard(
       context,
@@ -838,6 +981,7 @@ function frame(timestamp) {
     );
   }
   drawSpellCasts(context);
+  drawRivalStatus(context);
   window.requestAnimationFrame(frame);
 }
 
