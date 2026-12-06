@@ -207,6 +207,7 @@ const spellParticles = [];
 const floatingPopups = [];
 const projectileRadius = 10;
 const MAX_HEALTH = 100;
+const PLAYER_MAX_HEALTH = 120;
 const BASE_DAMAGE = 10;
 const COUNTER_BONUS = 10;
 const MAX_MANA = 100;
@@ -214,7 +215,7 @@ const MANA_COST = 20;
 const MANA_REGEN = 12;
 const CAST_COOLDOWN = 0.45;
 const DUEL_DURATION = 90;
-const FINAL_DUEL_DURATION = 45;
+const FINAL_DUEL_DURATION = 50;
 const stageColliders = Object.freeze([
   Object.freeze({ id: "rear-wall", x: 0, y: 0, width: 800, height: 347 }),
   Object.freeze({
@@ -1145,8 +1146,8 @@ const wizards = [
     x: 265,
     footY: 536,
     facing: 1,
-    health: MAX_HEALTH,
-    maxHealth: MAX_HEALTH,
+    health: PLAYER_MAX_HEALTH,
+    maxHealth: PLAYER_MAX_HEALTH,
     mana: MAX_MANA,
     maxMana: MAX_MANA,
     hitbox: { offsetX: -28, offsetY: -112, width: 56, height: 112 },
