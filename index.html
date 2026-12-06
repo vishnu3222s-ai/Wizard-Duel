@@ -42,6 +42,28 @@
           <span>RESTART</span>
           <kbd>R</kbd>
         </button>
+        <dialog class="result-dialog" id="result-dialog" aria-labelledby="result-heading" aria-describedby="result-message">
+          <div class="result-card">
+            <p class="result-kicker">DUEL REPORT</p>
+            <h1 id="result-heading"></h1>
+            <p class="result-message" id="result-message"></p>
+            <dl class="result-stats">
+              <div>
+                <dt>FINAL SCORE</dt>
+                <dd id="result-score"></dd>
+              </div>
+              <div>
+                <dt>TIME LEFT</dt>
+                <dd id="result-time"></dd>
+              </div>
+            </dl>
+            <div class="result-actions">
+              <button class="result-button result-button-primary" id="continue-button" type="button">CONTINUE TO LEVEL 2</button>
+              <button class="result-button result-button-secondary" id="result-restart-button" type="button" aria-keyshortcuts="R">RESTART DUEL</button>
+            </div>
+            <p class="result-hint">Press R to restart anytime</p>
+          </div>
+        </dialog>
       </div>
     </main>
     <script src="game.js"></script>

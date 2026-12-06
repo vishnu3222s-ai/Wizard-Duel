@@ -305,6 +305,7 @@ const game = {
   duelDuration: DUEL_DURATION,
   duelTimeRemaining: DUEL_DURATION,
   score: 0,
+  completedLevel: null,
   selectedSpell: null,
   castCount: 0,
   lastCast: null,
@@ -329,14 +330,29 @@ const game = {
     }
 
     if (this.state !== nextState) {
+      const previousState = this.state;
       this.state = nextState;
       this.stateTime = 0;
       rivalAI.phaseTime = 0;
+      if (
+        (nextState === GameState.WIN || nextState === GameState.LOSE) &&
+        (previousState === GameState.LEVEL_1 ||
+          previousState === GameState.LEVEL_2)
+      ) {
+        this.completedLevel =
+          previousState === GameState.LEVEL_1 ? 1 : 2;
+      } else if (
+        nextState === GameState.LEVEL_1 ||
+        nextState === GameState.LEVEL_2
+      ) {
+        this.completedLevel = null;
+      }
       if (nextState === GameState.WIN || nextState === GameState.LOSE) {
         playSoundEffect(
           nextState === GameState.WIN ? "victory" : "defeat",
         );
       }
+      updateResultDialog();
       if (nextState === GameState.LEVEL_1) {
         this.duelDuration = DUEL_DURATION;
         this.duelTimeRemaining = DUEL_DURATION;
@@ -1182,6 +1198,7 @@ function restartGame() {
   game.duelDuration = DUEL_DURATION;
   game.duelTimeRemaining = DUEL_DURATION;
   game.score = 0;
+  game.completedLevel = null;
   game.selectedSpell = null;
   game.castCount = 0;
   game.lastCast = null;
@@ -1220,6 +1237,7 @@ function restartGame() {
 
   updateSpellButtons();
   updateCooldownHud();
+  updateResultDialog();
 }
 
 function canPlayerCast() {
@@ -1313,6 +1331,66 @@ document.querySelector(".restart-button").addEventListener("click", () => {
   game.restart();
 });
 
+const resultDialog = document.querySelector("#result-dialog");
+const resultHeading = document.querySelector("#result-heading");
+const resultMessage = document.querySelector("#result-message");
+const resultScore = document.querySelector("#result-score");
+const resultTime = document.querySelector("#result-time");
+const continueButton = document.querySelector("#continue-button");
+const resultRestartButton = document.querySelector("#result-restart-button");
+
+function updateResultDialog() {
+  if (!resultDialog) {
+    return;
+  }
+
+  if (game.state !== GameState.WIN && game.state !== GameState.LOSE) {
+    if (resultDialog.open) {
+      resultDialog.close();
+    }
+    return;
+  }
+
+  const isWin = game.state === GameState.WIN;
+  const isLevelOneWin = isWin && game.completedLevel === 1;
+  resultHeading.textContent = isLevelOneWin
+    ? "CHAMBER CLEARED"
+    : isWin
+      ? "DUEL VICTORY"
+      : "DUEL LOST";
+  resultMessage.textContent = isLevelOneWin
+    ? "Your rival is defeated. The final duel awaits."
+    : isWin
+      ? "You conquered the final chamber."
+      : "The rival prevailed. Regroup and try again.";
+  resultScore.textContent = Math.floor(game.score).toLocaleString();
+  const remainingSeconds = Math.ceil(game.duelTimeRemaining);
+  resultTime.textContent = `${String(Math.floor(remainingSeconds / 60)).padStart(
+    2,
+    "0",
+  )}:${String(remainingSeconds % 60).padStart(2, "0")}`;
+  continueButton.hidden = !isLevelOneWin;
+  resultRestartButton.textContent = isWin ? "PLAY AGAIN" : "RESTART DUEL";
+
+  if (!resultDialog.open) {
+    resultDialog.showModal();
+  }
+}
+
+resultDialog.addEventListener("cancel", (event) => {
+  event.preventDefault();
+});
+
+continueButton.addEventListener("click", () => {
+  if (game.state === GameState.WIN && game.completedLevel === 1) {
+    game.transitionTo(GameState.LEVEL_2);
+  }
+});
+
+resultRestartButton.addEventListener("click", () => {
+  game.restart();
+});
+
 document.addEventListener("keydown", (event) => {
   if (event.defaultPrevented || event.repeat) {
     return;
@@ -1342,6 +1420,7 @@ document.addEventListener("keydown", (event) => {
 
 updateSpellButtons();
 updateCooldownHud();
+updateResultDialog();
 
 function spawnProjectile(element, source) {
   const direction = source === "rival" ? -1 : 1;
@@ -1767,7 +1846,7 @@ function resolveWizardHit(projectile, target) {
         activeProjectile.removed = true;
       }
       game.castCooldownRemaining = 0;
-      game.transitionTo(GameState.LEVEL_2);
+      game.transitionTo(GameState.WIN);
     } else {
       game.transitionTo(GameState.WIN);
     }
