@@ -86,6 +86,10 @@ const projectileRadius = 10;
 const MAX_HEALTH = 100;
 const BASE_DAMAGE = 10;
 const COUNTER_BONUS = 10;
+const MAX_MANA = 100;
+const MANA_COST = 20;
+const MANA_REGEN = 12;
+const CAST_COOLDOWN = 0.45;
 const stageColliders = Object.freeze([
   Object.freeze({ id: "rear-wall", x: 0, y: 0, width: 800, height: 347 }),
   Object.freeze({
@@ -125,6 +129,8 @@ const game = {
   lastClash: null,
   hitCount: 0,
   lastHit: null,
+  castCooldownRemaining: 0,
+  castCooldownDuration: CAST_COOLDOWN,
   rivalAI,
   transitionTo(nextState) {
     if (!validStates.has(nextState)) {
@@ -148,11 +154,19 @@ const game = {
       throw new RangeError("Unknown or unavailable spell.");
     }
 
+    if (!canPlayerCast()) {
+      return false;
+    }
+
     this.selectedSpell = element;
     this.castCount += 1;
+    this.castCooldownRemaining = CAST_COOLDOWN;
     this.lastCast = { element, castAt: performance.now() };
+    wizards[0].mana -= MANA_COST;
     spawnProjectile(element, "player");
     updateSpellButtons();
+    updateCooldownHud();
+    return true;
   },
 };
 
@@ -766,6 +780,8 @@ const wizards = [
     facing: 1,
     health: MAX_HEALTH,
     maxHealth: MAX_HEALTH,
+    mana: MAX_MANA,
+    maxMana: MAX_MANA,
     hitbox: { offsetX: -28, offsetY: -112, width: 56, height: 112 },
     colors: {
       shadow: "#1d2b54",
@@ -787,6 +803,8 @@ const wizards = [
     facing: -1,
     health: MAX_HEALTH,
     maxHealth: MAX_HEALTH,
+    mana: MAX_MANA,
+    maxMana: MAX_MANA,
     hitbox: { offsetX: -28, offsetY: -112, width: 56, height: 112 },
     colors: {
       shadow: "#38233e",
@@ -805,13 +823,57 @@ const wizards = [
 
 game.wizards = wizards;
 
+function canPlayerCast() {
+  return (
+    game.state !== GameState.WIN &&
+    game.state !== GameState.LOSE &&
+    game.castCooldownRemaining <= 0 &&
+    wizards[0].mana >= MANA_COST
+  );
+}
+
 function updateSpellButtons() {
   for (const button of document.querySelectorAll(".spell-button")) {
     button.setAttribute(
       "aria-pressed",
       String(button.dataset.element === game.selectedSpell),
     );
+    button.disabled = !canPlayerCast();
   }
+}
+
+function updateCooldownHud() {
+  const track = document.querySelector(".cooldown-track");
+  const value = document.querySelector(".cooldown-value");
+  const readyAmount = Math.max(
+    0,
+    1 - game.castCooldownRemaining / game.castCooldownDuration,
+  );
+  const remaining = game.castCooldownRemaining;
+
+  track.setAttribute("aria-valuenow", String(Math.round(readyAmount * 100)));
+  track.setAttribute(
+    "aria-valuetext",
+    remaining > 0 ? `${remaining.toFixed(1)} seconds remaining` : "Ready",
+  );
+  track.querySelector(".cooldown-fill").style.transform =
+    `scaleX(${readyAmount})`;
+  value.textContent = remaining > 0 ? `${remaining.toFixed(1)}s` : "READY";
+}
+
+function updateWizardResources(deltaTime) {
+  game.castCooldownRemaining = Math.max(
+    0,
+    game.castCooldownRemaining - deltaTime,
+  );
+  for (const wizard of wizards) {
+    wizard.mana = Math.min(
+      wizard.maxMana,
+      wizard.mana + MANA_REGEN * deltaTime,
+    );
+  }
+  updateSpellButtons();
+  updateCooldownHud();
 }
 
 for (const button of document.querySelectorAll(".spell-button")) {
@@ -841,6 +903,9 @@ document.addEventListener("keydown", (event) => {
     game.castSpell(spell.element);
   }
 });
+
+updateSpellButtons();
+updateCooldownHud();
 
 function spawnProjectile(element, source) {
   const direction = source === "rival" ? -1 : 1;
@@ -1182,6 +1247,7 @@ function setRivalPhase(phase) {
 function advanceRivalPhase() {
   if (rivalAI.phase === "telegraph") {
     setRivalPhase("casting");
+    wizards[1].mana = Math.max(0, wizards[1].mana - MANA_COST);
     spawnProjectile(rivalAI.element, "rival");
     rivalAI.castCount += 1;
     rivalAI.lastCast = {
@@ -1381,29 +1447,59 @@ function drawCollisionEffects(target) {
 
 function drawHealthBars(target) {
   const bars = [
-    { wizard: wizards[0], x: 16, label: "PLAYER", color: "#70e5a0" },
-    { wizard: wizards[1], x: 568, label: "RIVAL", color: "#ff7486" },
+    {
+      wizard: wizards[0],
+      x: 16,
+      label: "PLAYER",
+      healthColor: "#70e5a0",
+      manaColor: "#75d9ff",
+    },
+    {
+      wizard: wizards[1],
+      x: 568,
+      label: "RIVAL",
+      healthColor: "#ff7486",
+      manaColor: "#c5a0ff",
+    },
   ];
 
-  for (const { wizard, x, label, color } of bars) {
+  for (const { wizard, x, label, healthColor, manaColor } of bars) {
     const width = 216;
     const healthRatio = wizard.health / wizard.maxHealth;
+    const manaRatio = wizard.mana / wizard.maxMana;
     target.fillStyle = "rgba(19,18,27,0.88)";
-    target.fillRect(x, 550, width, 40);
+    target.fillRect(x, 540, width, 54);
     target.strokeStyle = "rgba(215,190,135,0.65)";
     target.lineWidth = 1;
-    target.strokeRect(x + 0.5, 550.5, width - 1, 39);
+    target.strokeRect(x + 0.5, 540.5, width - 1, 53);
     target.fillStyle = "#f0d6a0";
     target.font = "bold 10px sans-serif";
     target.textAlign = "left";
     target.textBaseline = "middle";
-    target.fillText(label, x + 8, 561);
+    target.fillText(label, x + 8, 548);
     target.textAlign = "right";
-    target.fillText(`${wizard.health} / ${wizard.maxHealth}`, x + width - 8, 561);
+    target.fillText(
+      `${wizard.health} / ${wizard.maxHealth}`,
+      x + width - 8,
+      548,
+    );
     target.fillStyle = "rgba(255,255,255,0.14)";
-    target.fillRect(x + 8, 572, width - 16, 9);
-    target.fillStyle = color;
-    target.fillRect(x + 8, 572, (width - 16) * healthRatio, 9);
+    target.fillRect(x + 8, 555, width - 16, 8);
+    target.fillStyle = healthColor;
+    target.fillRect(x + 8, 555, (width - 16) * healthRatio, 8);
+    target.fillStyle = "#c8d3e2";
+    target.textAlign = "left";
+    target.fillText("MANA", x + 8, 572);
+    target.textAlign = "right";
+    target.fillText(
+      `${Math.floor(wizard.mana)} / ${wizard.maxMana}`,
+      x + width - 8,
+      572,
+    );
+    target.fillStyle = "rgba(255,255,255,0.14)";
+    target.fillRect(x + 8, 579, width - 16, 8);
+    target.fillStyle = manaColor;
+    target.fillRect(x + 8, 579, (width - 16) * manaRatio, 8);
   }
 }
 
@@ -1485,6 +1581,7 @@ function frame(timestamp) {
 
   game.deltaTime = deltaTime;
   game.stateTime += deltaTime;
+  updateWizardResources(deltaTime);
   updateCollisionEffects(deltaTime);
   updateProjectiles(deltaTime);
   updateRivalAI(deltaTime);
