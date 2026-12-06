@@ -81,6 +81,117 @@ const finalDuelPhaseDurations = Object.freeze({
   casting: 0.4,
   shield: 0.45,
 });
+const AudioContextConstructor =
+  window.AudioContext || window.webkitAudioContext;
+let audioContext = null;
+let audioUnavailableReported = false;
+
+function unlockAudio() {
+  if (!AudioContextConstructor) {
+    if (!audioUnavailableReported) {
+      console.warn("Web Audio API is unavailable; sound effects are disabled.");
+      audioUnavailableReported = true;
+    }
+    return;
+  }
+
+  if (!audioContext) {
+    audioContext = new AudioContextConstructor();
+  }
+  if (audioContext.state === "suspended") {
+    audioContext
+      .resume()
+      .catch((error) => console.error("Unable to resume Web Audio.", error));
+  }
+}
+
+function playTone(
+  context,
+  type,
+  startFrequency,
+  endFrequency,
+  duration,
+  volume,
+  startAt,
+) {
+  const oscillator = context.createOscillator();
+  const gain = context.createGain();
+  oscillator.type = type;
+  oscillator.frequency.setValueAtTime(startFrequency, startAt);
+  oscillator.frequency.exponentialRampToValueAtTime(
+    endFrequency,
+    startAt + duration,
+  );
+  gain.gain.setValueAtTime(0.0001, startAt);
+  gain.gain.exponentialRampToValueAtTime(volume, startAt + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+  oscillator.connect(gain);
+  gain.connect(context.destination);
+  oscillator.start(startAt);
+  oscillator.stop(startAt + duration + 0.02);
+}
+
+function playSoundEffect(effect, element, source = "player") {
+  if (!audioContext || audioContext.state === "closed") {
+    return;
+  }
+
+  const now = audioContext.currentTime;
+  if (effect === "cast") {
+    const sounds = {
+      [Element.FIRE]: ["sawtooth", 250, 80, 0.2],
+      [Element.WATER]: ["sine", 640, 250, 0.24],
+      [Element.ICE]: ["triangle", 900, 280, 0.22],
+      [Element.LIGHTNING]: ["square", 980, 180, 0.13],
+      [Element.NATURE]: ["triangle", 350, 660, 0.24],
+    };
+    const [type, startFrequency, endFrequency, duration] = sounds[element];
+    const pitchScale = source === "rival" ? 0.72 : 1;
+    const volume = source === "rival" ? 0.025 : 0.055;
+    playTone(
+      audioContext,
+      type,
+      startFrequency * pitchScale,
+      endFrequency * pitchScale,
+      duration,
+      volume,
+      now,
+    );
+    return;
+  }
+
+  if (effect === "clash") {
+    playTone(audioContext, "square", 620, 150, 0.13, 0.045, now);
+    playTone(audioContext, "sine", 220, 90, 0.2, 0.04, now + 0.035);
+    return;
+  }
+
+  if (effect === "barrier") {
+    playTone(audioContext, "triangle", 145, 58, 0.32, 0.045, now);
+    return;
+  }
+
+  if (effect !== "victory" && effect !== "defeat") {
+    return;
+  }
+
+  const notes =
+    effect === "victory"
+      ? [523.25, 659.25, 783.99, 1046.5]
+      : [392, 311.13, 233.08, 174.61];
+  notes.forEach((frequency, index) => {
+    playTone(
+      audioContext,
+      "sine",
+      frequency,
+      frequency * 1.015,
+      0.24,
+      0.06,
+      now + index * 0.12,
+    );
+  });
+}
+
 const rivalAI = {
   phase: "telegraph",
   phaseTime: 0,
@@ -157,6 +268,7 @@ const trainingBarrier = {
   cycleDuration: 8,
   elapsed: 0,
   phaseOffset: 0,
+  direction: null,
   height: 0,
 };
 const levelTwoBarriers = [
@@ -169,6 +281,7 @@ const levelTwoBarriers = [
     cycleDuration: 6,
     elapsed: 0,
     phaseOffset: 0,
+    direction: null,
     height: 0,
   },
   {
@@ -180,6 +293,7 @@ const levelTwoBarriers = [
     cycleDuration: 6,
     elapsed: 0,
     phaseOffset: 0.06,
+    direction: null,
     height: 0,
   },
 ];
@@ -218,16 +332,23 @@ const game = {
       this.state = nextState;
       this.stateTime = 0;
       rivalAI.phaseTime = 0;
+      if (nextState === GameState.WIN || nextState === GameState.LOSE) {
+        playSoundEffect(
+          nextState === GameState.WIN ? "victory" : "defeat",
+        );
+      }
       if (nextState === GameState.LEVEL_1) {
         this.duelDuration = DUEL_DURATION;
         this.duelTimeRemaining = DUEL_DURATION;
         trainingBarrier.elapsed = 0;
+        trainingBarrier.direction = null;
         trainingBarrier.height = 0;
       } else if (nextState === GameState.LEVEL_2) {
         this.duelDuration = FINAL_DUEL_DURATION;
         this.duelTimeRemaining = FINAL_DUEL_DURATION;
         for (const barrier of levelTwoBarriers) {
           barrier.elapsed = 0;
+          barrier.direction = null;
           barrier.height = 0;
         }
         rivalAI.phase = "telegraph";
@@ -263,6 +384,8 @@ const game = {
       return false;
     }
 
+    unlockAudio();
+    playSoundEffect("cast", element);
     this.selectedSpell = element;
     this.castCount += 1;
     this.castCooldownRemaining = CAST_COOLDOWN;
@@ -1052,6 +1175,7 @@ const wizards = [
 game.wizards = wizards;
 
 function restartGame() {
+  unlockAudio();
   game.state = GameState.LEVEL_1;
   game.deltaTime = 0;
   game.stateTime = 0;
@@ -1086,9 +1210,11 @@ function restartGame() {
   rivalAI.castCount = 0;
   rivalAI.lastCast = null;
   trainingBarrier.elapsed = 0;
+  trainingBarrier.direction = null;
   trainingBarrier.height = 0;
   for (const barrier of levelTwoBarriers) {
     barrier.elapsed = 0;
+    barrier.direction = null;
     barrier.height = 0;
   }
 
@@ -1165,6 +1291,12 @@ function updateStageBarriers(deltaTime) {
     barrier.elapsed = (barrier.elapsed + deltaTime) % barrier.cycleDuration;
     const cycleProgress =
       (barrier.elapsed / barrier.cycleDuration + barrier.phaseOffset) % 1;
+    const direction =
+      Math.sin(cycleProgress * Math.PI * 2) >= 0 ? "raising" : "lowering";
+    if (barrier.direction && barrier.direction !== direction) {
+      playSoundEffect("barrier");
+    }
+    barrier.direction = direction;
     barrier.height =
       barrier.maxHeight *
       (0.5 - 0.5 * Math.cos(cycleProgress * Math.PI * 2));
@@ -1257,7 +1389,8 @@ function spawnTrailParticle(projectile) {
 function spawnImpactBurst(x, y, element, blocked) {
   const count = blocked ? 12 : 18;
   for (let index = 0; index < count; index += 1) {
-    const angle = (Math.PI * 2 * index) / count + (Math.random() - 0.5) * 0.35;
+    const angle =
+      (Math.PI * 2 * index) / count + (Math.random() - 0.5) * 0.35;
     const speed = 55 + Math.random() * 145;
     spellParticles.push({
       x,
@@ -1510,6 +1643,7 @@ function resolveProjectileClash(first, second) {
       elapsed: 0,
       duration: 0.3,
     });
+    playSoundEffect("clash", first.element);
     spawnImpactBurst(x, y, first.element, true);
     spawnFloatingPopup(x, y - 10, "BLOCKED", "#ffffff");
     return;
@@ -1535,6 +1669,7 @@ function resolveProjectileClash(first, second) {
     elapsed: 0,
     duration: 0.3,
   });
+  playSoundEffect("clash", winner.element);
   spawnImpactBurst(x, y, winner.element, false);
   spawnFloatingPopup(
     x,
@@ -1779,6 +1914,7 @@ function advanceRivalPhase() {
     setRivalPhase("casting");
     wizards[1].mana = Math.max(0, wizards[1].mana - MANA_COST);
     spawnProjectile(rivalAI.element, "rival");
+    playSoundEffect("cast", rivalAI.element, "rival");
     rivalAI.castCount += 1;
     rivalAI.lastCast = {
       element: rivalAI.element,
