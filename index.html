@@ -1,99 +1,17 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Wizard Duel - Elemental Arena</title>
-    <link rel="stylesheet" href="style.css">
-</head>
-<body>
-
-<main class="app">
-
-    <header class="topbar">
-        <div>
-            <p class="eyebrow">2D ELEMENTAL BATTLE</p>
-            <h1>Wizard <span>Duel</span></h1>
-        </div>
-        <button id="restartBtn">↻ Restart</button>
-    </header>
-
-    <section class="hud">
-        <div class="stat">
-            <span>LEVEL</span>
-            <strong id="levelText">1 / 2</strong>
-        </div>
-        <div class="stat">
-            <span>SCORE</span>
-            <strong id="scoreText">0000</strong>
-        </div>
-        <div class="stat">
-            <span>TIME</span>
-            <strong id="timeText">60</strong>
-        </div>
-        <div class="stat">
-            <span>YOUR ENERGY</span>
-            <strong id="healthText">100</strong>
-        </div>
-    </section>
-
-    <section class="arena-wrap">
-        <canvas id="gameCanvas" width="960" height="540"></canvas>
-
-        <div id="overlay" class="overlay">
-            <div class="dialog">
-                <p class="eyebrow">WELCOME, WIZARD</p>
-                <h2>Master the elements.</h2>
-                <p>Choose the correct spell and defeat your rival.</p>
-                <button id="startBtn" class="primary-btn">
-                    Start Game
-                </button>
-            </div>
-        </div>
-    </section>
-
-    <section class="battle-panel">
-
-        <div class="enemy-info">
-            <span class="label">RIVAL'S WEAKNESS</span>
-            <strong id="weaknessText">🔥 FIRE</strong>
-            <span id="hintText">
-                Choose the matching elemental spell.
-            </span>
-        </div>
-
-        <div class="spell-area">
-            <span class="label">CAST A SPELL</span>
-
-            <div class="spells">
-                <button class="spell fire" data-spell="fire">
-                    <b>1</b> 🔥 Fire
-                </button>
-
-                <button class="spell water" data-spell="water">
-                    <b>2</b> 💧 Water
-                </button>
-
-                <button class="spell earth" data-spell="earth">
-                    <b>3</b> 🌿 Earth
-                </button>
-
-                <button class="spell air" data-spell="air">
-                    <b>4</b> 🌪️ Air
-                </button>
-            </div>
-        </div>
-
-    </section>
-
-    <footer>
-        Move: WASD / Arrow Keys
-        <br>
-        Cast: 1, 2, 3, 4
-    </footer>
-
-</main>
-
-<script src="game.js"></script>
-</body>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#111827">
+    <title>Canvas Project</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <main>
+      <canvas id="game" width="800" height="600">
+        Your browser does not support the HTML canvas.
+      </canvas>
+    </main>
+  </body>
 </html>
