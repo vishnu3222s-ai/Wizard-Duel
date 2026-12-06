@@ -6,6 +6,42 @@ const GameState = Object.freeze({
   LOSE: "LOSE",
 });
 
+const Element = Object.freeze({
+  FIRE: "FIRE",
+  WATER: "WATER",
+  ICE: "ICE",
+  LIGHTNING: "LIGHTNING",
+  NATURE: "NATURE",
+});
+
+const ELEMENT_INFO = Object.freeze({
+  FIRE: Object.freeze({
+    color: "#ff7547",
+    aura: "rgba(255,91,46,0.36)",
+    beats: Object.freeze([Element.ICE, Element.NATURE]),
+  }),
+  WATER: Object.freeze({
+    color: "#53b9ff",
+    aura: "rgba(57,163,255,0.28)",
+    beats: Object.freeze([Element.FIRE]),
+  }),
+  ICE: Object.freeze({
+    color: "#7ceaff",
+    aura: "rgba(82,222,255,0.36)",
+    beats: Object.freeze([Element.FIRE]),
+  }),
+  LIGHTNING: Object.freeze({
+    color: "#ffe45b",
+    aura: "rgba(255,220,63,0.28)",
+    beats: Object.freeze([Element.WATER]),
+  }),
+  NATURE: Object.freeze({
+    color: "#83e477",
+    aura: "rgba(92,225,95,0.28)",
+    beats: Object.freeze([Element.WATER]),
+  }),
+});
+
 const canvas = document.getElementById("game");
 const context = canvas.getContext("2d");
 
@@ -14,6 +50,7 @@ if (!context) {
 }
 
 const validStates = new Set(Object.values(GameState));
+const validElements = new Set(Object.values(Element));
 
 const game = {
   state: GameState.START,
@@ -29,9 +66,17 @@ const game = {
       this.stateTime = 0;
     }
   },
+  hasElementalAdvantage(attacker, defender) {
+    if (!validElements.has(attacker) || !validElements.has(defender)) {
+      throw new RangeError("Unknown element in affinity comparison.");
+    }
+
+    return ELEMENT_INFO[attacker].beats.includes(defender);
+  },
 };
 
 window.GameState = GameState;
+window.Element = Element;
 window.game = game;
 
 const arena = document.createElement("canvas");
@@ -306,10 +351,150 @@ function drawBoundaryWalls(target) {
   }
 }
 
-function drawWizard(target, x, footY, facing, colors) {
+function drawElementIcon(target, element, centerX, centerY, size) {
+  const color = ELEMENT_INFO[element].color;
+  const scale = size / 20;
+
+  target.save();
+  target.translate(centerX - size / 2, centerY - size / 2);
+  target.scale(scale, scale);
+  target.fillStyle = color;
+  target.strokeStyle = color;
+  target.lineWidth = 2.2;
+  target.lineCap = "round";
+  target.lineJoin = "round";
+
+  switch (element) {
+    case Element.FIRE:
+      target.beginPath();
+      target.moveTo(10, 1);
+      target.bezierCurveTo(12, 6, 19, 8, 17, 14);
+      target.bezierCurveTo(16, 20, 4, 21, 3, 14);
+      target.bezierCurveTo(2, 10, 7, 7, 8, 4);
+      target.bezierCurveTo(8, 8, 12, 9, 10, 1);
+      target.fill();
+      target.fillStyle = "#fff1bd";
+      target.beginPath();
+      target.moveTo(11, 11);
+      target.bezierCurveTo(15, 15, 12, 18, 9, 18);
+      target.bezierCurveTo(6, 17, 8, 14, 11, 11);
+      target.fill();
+      break;
+    case Element.WATER:
+      target.beginPath();
+      target.moveTo(10, 1);
+      target.bezierCurveTo(8, 5, 3, 10, 3, 14);
+      target.bezierCurveTo(3, 18, 6, 20, 10, 20);
+      target.bezierCurveTo(14, 20, 17, 18, 17, 14);
+      target.bezierCurveTo(17, 10, 12, 5, 10, 1);
+      target.fill();
+      target.strokeStyle = "rgba(255,255,255,0.75)";
+      target.lineWidth = 1.5;
+      target.beginPath();
+      target.arc(8, 14, 3, Math.PI * 1.1, Math.PI * 1.8);
+      target.stroke();
+      break;
+    case Element.ICE:
+      target.beginPath();
+      for (let arm = 0; arm < 3; arm += 1) {
+        const angle = (Math.PI * arm) / 3;
+        const dx = Math.cos(angle) * 8;
+        const dy = Math.sin(angle) * 8;
+        target.moveTo(10 - dx, 10 - dy);
+        target.lineTo(10 + dx, 10 + dy);
+        for (const direction of [-1, 1]) {
+          const endX = 10 + dx * direction;
+          const endY = 10 + dy * direction;
+          const branchAngle = angle + (direction * Math.PI) / 3;
+          target.moveTo(endX, endY);
+          target.lineTo(
+            endX - Math.cos(branchAngle) * 3,
+            endY - Math.sin(branchAngle) * 3,
+          );
+          target.moveTo(endX, endY);
+          target.lineTo(
+            endX - Math.cos(branchAngle + (Math.PI * 2) / 3) * 3,
+            endY - Math.sin(branchAngle + (Math.PI * 2) / 3) * 3,
+          );
+        }
+      }
+      target.stroke();
+      break;
+    case Element.LIGHTNING:
+      target.beginPath();
+      target.moveTo(12, 1);
+      target.lineTo(4, 11);
+      target.lineTo(9, 11);
+      target.lineTo(7, 19);
+      target.lineTo(16, 8);
+      target.lineTo(11, 8);
+      target.closePath();
+      target.fill();
+      break;
+    case Element.NATURE:
+      target.beginPath();
+      target.moveTo(4, 17);
+      target.bezierCurveTo(3, 7, 10, 2, 18, 3);
+      target.bezierCurveTo(18, 12, 13, 18, 4, 17);
+      target.fill();
+      target.strokeStyle = "#eaffd7";
+      target.lineWidth = 1.5;
+      target.beginPath();
+      target.moveTo(5, 16);
+      target.lineTo(15, 6);
+      target.moveTo(9, 12);
+      target.lineTo(8, 8);
+      target.moveTo(11, 10);
+      target.lineTo(15, 11);
+      target.stroke();
+      break;
+  }
+
+  target.restore();
+}
+
+function drawAffinityLegend(target) {
+  target.fillStyle = "rgba(19,18,27,0.84)";
+  target.fillRect(12, 12, 234, 126);
+  target.strokeStyle = "rgba(215,190,135,0.7)";
+  target.lineWidth = 1;
+  target.strokeRect(12.5, 12.5, 233, 125);
+  target.fillStyle = "#f0d6a0";
+  target.font = "bold 10px sans-serif";
+  target.textAlign = "left";
+  target.textBaseline = "middle";
+  target.fillText("ELEMENTAL AFFINITIES", 24, 27);
+  target.fillStyle = "rgba(255,255,255,0.48)";
+  target.font = "9px sans-serif";
+  target.fillText("ATTACKER > TARGET", 24, 40);
+
+  const elements = [
+    [Element.FIRE, "FIRE > ICE / NATURE"],
+    [Element.WATER, "WATER > FIRE"],
+    [Element.ICE, "ICE > FIRE"],
+    [Element.LIGHTNING, "LIGHTNING > WATER"],
+    [Element.NATURE, "NATURE > WATER"],
+  ];
+
+  elements.forEach(([element, rule], index) => {
+    const rowY = 54 + index * 16;
+    drawElementIcon(target, element, 26, rowY, 14);
+    target.fillStyle = ELEMENT_INFO[element].color;
+    target.font = "bold 10px sans-serif";
+    target.fillText(rule, 39, rowY);
+  });
+}
+
+function drawWizard(target, x, footY, facing, colors, element) {
   target.save();
   target.translate(x, footY);
   target.scale(facing, 1);
+
+  const aura = target.createRadialGradient(0, -72, 4, 0, -72, 76);
+  aura.addColorStop(0, colors.aura);
+  aura.addColorStop(1, "rgba(255,255,255,0)");
+  target.fillStyle = aura;
+  target.fillRect(-82, -154, 164, 164);
 
   target.fillStyle = "rgba(10,9,17,0.42)";
   target.beginPath();
@@ -476,11 +661,21 @@ function drawWizard(target, x, footY, facing, colors) {
   target.stroke();
 
   target.restore();
+
+  target.fillStyle = "rgba(20,18,27,0.94)";
+  target.beginPath();
+  target.arc(x, footY - 169, 12, 0, Math.PI * 2);
+  target.fill();
+  target.strokeStyle = ELEMENT_INFO[element].color;
+  target.lineWidth = 2;
+  target.stroke();
+  drawElementIcon(target, element, x, footY - 169, 15);
 }
 
 drawBackWall(arenaContext);
 drawFloor(arenaContext);
 drawBoundaryWalls(arenaContext);
+drawAffinityLegend(arenaContext);
 
 const wizards = [
   {
@@ -495,8 +690,10 @@ const wizards = [
       trim: "#e1bd7b",
       skin: "#e6b68f",
       beard: "#e4d8c8",
-      glow: "#82e9ff",
+      glow: ELEMENT_INFO[Element.FIRE].color,
+      aura: ELEMENT_INFO[Element.FIRE].aura,
     },
+    element: Element.FIRE,
   },
   {
     x: 535,
@@ -510,8 +707,10 @@ const wizards = [
       trim: "#d99b73",
       skin: "#dcb39f",
       beard: "#d7cde0",
-      glow: "#ff8b79",
+      glow: ELEMENT_INFO[Element.ICE].color,
+      aura: ELEMENT_INFO[Element.ICE].aura,
     },
+    element: Element.ICE,
   },
 ];
 
@@ -533,6 +732,7 @@ function frame(timestamp) {
       wizard.footY,
       wizard.facing,
       wizard.colors,
+      wizard.element,
     );
   }
   window.requestAnimationFrame(frame);
